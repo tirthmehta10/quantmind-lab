@@ -1,0 +1,73 @@
+# Roadmap
+
+**Development status: active research and development.** Last checked against the repository on
+17 December 2026.
+
+This page says where the project stands and what comes next. The designs behind each planned item (inputs,
+method, how it is judged, when it may start) are in
+[research/ARCHITECTURE_AND_ROADMAP.md](research/ARCHITECTURE_AND_ROADMAP.md) and are not repeated here.
+
+Two rules govern the whole roadmap:
+
+1. A phase is done only when its code runs, has tests and has a recorded result.
+2. Each step has a baseline it must beat. A step that does not beat it is reported as a negative result
+   and is not built on.
+
+## Completed
+
+- Character tokenizer and bigram language model (Phase 1)
+- Custom GPT transformer written from scratch, with local training and inference (Phase 2)
+- BPE tokenizer trained from scratch (Phase 3)
+- Financial dataset engineering: licence gate, raw store, point-in-time tables, four datasets (Phase 3)
+- SEC EDGAR ingestion with staging and verification (Phase 3; run by hand, not yet scheduled)
+- Financial knowledge graph with evidence and dates on every edge (Phase 3)
+- Financial instruction datasets with executed, checked programs (Phase 3)
+- Verifiable reinforcement learning task datasets and their reward function (Phase 3; no training yet)
+- Controlled dataset scaling experiments from 100 KB to 100 MB (Phase 3)
+- Reproducible model evaluation: bits per byte, paired bootstrap intervals, sealed test splits (Phase 3)
+
+## In progress
+
+| Work | State | Next step |
+|---|---|---|
+| Extended financial GPT pretraining | First extended runs recorded: 24,000 steps on 10 MB and on 100 MB | A 72,000-step run of the nano model on 100 MB (about half an hour, with saved checkpoints), then the same model with a 256-token context at equal training time |
+| Historical stock price ingestion | Blocked on a licensed source; eight providers reviewed; contracts and label code tested on synthetic prices | Choose a source whose terms permit model training, then build `data/sources/prices.py` |
+| Point-in-time quantitative training datasets | Factor panel built from statement figures and macro series | Return labels and price-based factors, as soon as prices exist; an earnings-surprise factor from figures already collected |
+
+## Planned
+
+| When | Work | Done when |
+|---|---|---|
+| Phase 4 | **Pretrained financial model benchmarking**: score one small open pretrained model on our validation text | Its bits per byte stand next to ours in the experiment register |
+| Phase 4 | Pretraining target | The GPT beats the Kneser-Ney n-gram on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported for new and for repeated text separately |
+| Phase 3b, with prices | First walk-forward test of the forecasting baselines and of each single factor | Rank IC per factor with its interval across folds, positive or not |
+| Phase 4, with prices | **ARIMA forecasting**, then **LightGBM and XGBoost** on the factor panel | Trees beat the best single factor on identical folds |
+| After the tree models | **LSTM forecasting** | Kept only if it beats the trees, across seeds |
+| With prices | **Market regime detection**: rules, hidden Markov model, volatility clustering | Model errors differ across regimes on held-out years; a label that changes nothing is dropped |
+| With a licensed text source | **Financial sentiment intelligence** | A text source with a usable licence exists; the first candidate is 8-K press releases from the SEC |
+| Phase 5 | **Financial LoRA fine-tuning** with MLX on the instruction dataset | The fine-tuned model beats its base model on the instruction development set |
+| Phase 6 | **GRPO reinforcement learning** on the verifiable reward tasks | It beats the supervised-only model on held-out tasks |
+| Phase 6, with prices | **Portfolio risk optimization** and the research simulator | Risk analytics and a historical replay with costs and slippage, tested |
+| Phase 6 | **PPO-based market simulation** | Starts only if the earlier phases produced a ranking model worth simulating; must beat equal weight, the benchmark and a greedy use of the best supervised ranker, after costs |
+| Phase 7 | **Local financial LLM deployment** | Quantised local inference, with speed and accuracy measured |
+| Phase 7 | **WhatsApp integration using our approved locally trained model** | A written evaluation on the sealed test splits; the bot uses the local model behind a switch that is off by default, with the hosted model as a fallback; the bot's security self-check still passes |
+
+Also planned, smaller: an extraction step that quotes supplier, customer and competitor relationships from
+filing text; daily scheduling of the SEC ingestion; filing text after 2020.
+
+## What will not be done
+
+- No real-money trading integration.
+- No claim of profitable prediction without out-of-sample evidence after costs.
+- No reinforcement learning before reproducible supervised and simulation baselines exist.
+- No dataset whose licence does not permit the intended use.
+
+## Releases
+
+Each research milestone is tagged, and its results are added to the
+[experiment register](research/EXPERIMENTS.md) and reflected in [LIMITATIONS.md](research/LIMITATIONS.md).
+
+| Release | Contents |
+|---|---|
+| `v0.3.0` | Phases 1 to 3: tokenizers and GPT from scratch, the financial data platform, four datasets, the knowledge graph, the scaling study |
+| next | The extended pretraining run and the pretrained-model benchmark |

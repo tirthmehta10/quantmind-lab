@@ -1,0 +1,170 @@
+# Limitations
+
+What the work in this repository does not show, where its numbers are weak, and which questions are still
+open. This page is updated with every research milestone. Figures come from the
+[experiment register](EXPERIMENTS.md) and the phase guides.
+
+## 1. What has not been demonstrated
+
+- **No model here predicts returns.** No experiment on real prices exists, because no price data has been
+  collected.
+- **No trading result exists**, simulated or real. The project has no real-money trading integration.
+- **No reinforcement learning has been run.** The reward tasks and the reward function are built; a policy
+  has not been trained on them.
+- **No model of ours produces usable financial analysis.** The language models are small research models
+  scored by how well they predict the next token. Their generated text has not been evaluated for
+  correctness.
+- **No fine-tuned model exists**, and no pretrained model has been scored on our data yet.
+- **No test-set number exists.** The three sealed test splits have been opened 0 times. Every figure in
+  this repository comes from development or validation data.
+
+## 2. Model limitations
+
+- **Size.** The largest transformer trained so far has 6.90 million parameters and a context of 256
+  tokens. Current open language models are a thousand times larger and more.
+- **Architecture.** One standard design (pre-norm GPT with learned positions) at a few sizes. There has
+  been no architecture search, the only BPE vocabulary size tried is 4,096, and context length was never
+  varied separately from model size.
+- **The count model is still ahead overall.** On 100 MB of filings the Kneser-Ney n-gram scores 0.954 bits
+  per byte against 1.001 for our best transformer at equal training time. The transformer leads only on
+  text that does not repeat the training set.
+- **One kind of text.** Every language-model result is on annual reports (10-K filings) of S&P 500
+  companies from 2016 to 2020. Nothing is known about news, earnings calls, quarterly filings or
+  conversational financial text.
+- **The production bot does not run our models.** Its question answering uses a hosted model and live
+  market-data tools.
+
+## 3. Training constraints
+
+- **One laptop.** A MacBook Air with an Apple M5, 16 GB of memory shared by CPU and GPU, and no fan. Long
+  runs throttle, and the machine sleeps on battery. One timing in the scaling study was corrupted by sleep
+  (the loss figure was not).
+- **Minutes, not days.** The longest training run so far took 22 minutes. Every transformer run on 10 MB
+  and 100 MB was stopped by its step limit while the loss was still falling, so each of those figures is a
+  bound for its configuration, not its best.
+- **Few repetitions.** The Phase 2 comparison uses five seeds. In the scaling study one configuration was
+  repeated with a second seed (the two runs differ by 0.001); all other runs are single runs.
+- **No paid compute or paid data** has been used. That is a constraint of the project and it shapes what
+  could be tried.
+- **Not bit-for-bit reproducible on the GPU.** Two runs with the same seed give identical loss curves on
+  the CPU (tested). On the Apple GPU they agree to about four decimal places.
+- **Platform.** Developed and tested on macOS with Apple silicon and Python 3.14 only.
+
+## 4. Statistical baseline comparisons
+
+- **Which baselines.** Language models are compared with uniform, unigram, bigram and Kneser-Ney count
+  models. Forecasts will be compared with zero, last-return and moving-average forecasts.
+- **What the intervals cover.** Intervals resample companies in the validation set, so they describe
+  uncertainty about which companies were drawn. They do not cover the choice of training text, the seed
+  (except where E07 measures it) or the time period.
+- **Validation data has been looked at many times.** Choices are made on development data, but the
+  validation scores have been read after every study, and later studies were designed knowing them. The
+  sealed test splits exist to give one clean number at the end; that number has not been taken yet.
+- **Small validation sets.** Phase 2 validates on 354 characters. Phase 3 validates on 2 MB from 59
+  companies.
+- **A baseline was once set too low.** The 100 MB n-gram was first capped by a wrong memory estimate and
+  understated by 0.008 bits per byte. It is corrected (E12), and it shows that a baseline needs the same
+  care as the model.
+
+## 5. Overfitting and memorisation
+
+- **Shown directly in Phase 2.** With 3.5 KB of text, the GPT reproduces 46 of 48 training sentences word
+  for word while its validation loss rises to 5.04 (E02). A training loss below the bigram floor proved
+  memory, not understanding.
+- **The n-gram stores its text by design.** It scores 0.22 bits per byte on its own training text, which
+  says nothing about new text.
+- **Filings repeat each other.** 7.2% of 50-byte windows in held-out text also occur in 10 MB of training
+  text. Part of every validation score is therefore earned by remembering standard wording. E11 separates
+  new text from repeated text for that reason.
+- **Checked, with limits.** Asked to continue a training chunk from its first tokens, no scaling-study
+  model reproduced one. That check covers 27 to 32 chunks per run, not the whole training set.
+
+## 6. Generalisation
+
+- **What is tested.** Validation companies were never in the training set, and their text comes from a
+  later year. A second validation set holds later-year text from training companies.
+- **What is not.** Other document types, other markets, companies outside the historical S&P 500, and
+  years after 2020.
+- **Familiar companies are easier.** Both kinds of model score better on later reports of companies they
+  trained on than on unseen companies, and the count model gains most (0.762 against 0.954 on 100 MB).
+  A score on familiar companies would overstate what the model knows about new ones.
+- **The instruction and reward datasets inherit their sources.** They are built from FinQA, ConvFinQA and
+  TAT-QA, so they cover the question styles and report years of those datasets and no others.
+
+## 7. Computational efficiency
+
+| Model | Training speed | Memory | A full run |
+|---|---|---|---|
+| GPT nano, BPE (1.85 M parameters) | 35 to 48 steps per second | 1.3 GB on the GPU | 24,000 steps in about 11 minutes |
+| GPT small, BPE (6.90 M parameters) | 2.5 to 3.2 steps per second | 3.6 to 4.6 GB on the GPU | 3,000 steps in 16 to 22 minutes |
+| Kneser-Ney, order 8, 100 MB of text | one pass, about 2 minutes | 4.3 GB of tables, 5.5 GB at peak | no training loop |
+
+- The small model is more than ten times slower per step than the nano model and did not earn that cost
+  within the time available (E10).
+- The n-gram's memory grows almost in step with the text. With byte tokens its tables for 100 MB would
+  need about 20 GB and do not fit this machine. The transformer's memory does not depend on the amount of
+  text.
+- In 24,000 steps the nano model sees 100 MB of text about twice. The 370 MB of training text on disk has
+  never been used in full.
+- For models under about 100,000 parameters the CPU is faster than the GPU on this machine (E05).
+
+## 8. Data licensing restrictions
+
+- **No daily prices.** No free source may be used without an account or a purchase, and the terms of
+  several providers prohibit model training. Nothing is collected until a source's terms are confirmed.
+- **No news, tweets or transcripts.** Every such dataset we reviewed was limited to non-commercial use,
+  had no licence, or carried a licence its uploader could not grant.
+- **No FRED or ALFRED.** Their terms prohibit machine-learning use. Macro data comes from the Federal
+  Reserve and the Bureau of Labor Statistics directly, which leaves out dated revisions.
+- **Two research-only datasets are kept out** (Financial PhraseBank, FinanceBench) so that every built
+  dataset has a clean licence.
+- **Nothing is redistributed.** The repository holds code and documentation. Each user builds the datasets
+  from the original sources under those sources' terms.
+- **Licences change.** Each finding carries the date it was read. Several price providers rewrote their
+  terms in the two months before our review.
+- **One licence is unverified.** Fin-R1 is cited for its method only.
+- The full register is [`data/sources.json`](../../data/sources.json).
+
+## 9. Missing market data and known biases
+
+| Gap or bias | Effect |
+|---|---|
+| No daily prices or corporate actions | No return labels, six factor families empty, no regime detection, no simulator |
+| 54 former index tickers are not linked to a company number, mostly early leavers | Survivorship bias in 2016 and 2017 |
+| No news and no analyst estimates | No sentiment factors, no estimate revisions, no earnings surprise against expectations |
+| Industry labels are today's | They are hidden from past dates by default, so industry features are unavailable historically |
+| BLS figures are today's versions | Small revisions leak into past dates |
+| The posting hour of daily Treasury yields was not confirmed | A yield counts as known from the second weekday after its day, which is safe and slightly late; US holidays are not modelled |
+| Filing text ends in 2020 | The language models know nothing later |
+| Supplier, customer and competitor relationships | Empty in the knowledge graph: we do not infer relationships without quoted evidence |
+| Factor dates are month-ends | Not a trading calendar; that arrives with prices |
+| The universe is the historical S&P 500 since 2016 | Large US companies only |
+
+## 10. Limitations of the market bot
+
+- Its answers come from a hosted language model and public market data. They can be wrong or out of date.
+- Its buy, hold or avoid lean is an opinion formed from public data. It knows nothing about the reader's
+  situation. It is not financial advice.
+- Its quote sources are free services that can fail or change without notice; the bot prints "n/a" and
+  carries on.
+- Running it needs the deployer's own accounts and credentials.
+
+## 11. Unresolved research questions
+
+1. Does the nano GPT overtake the n-gram on 100 MB when it trains for half an hour or longer, or does it
+   level off first?
+2. Does a longer context (256 tokens) help the nano model at equal training time?
+3. Would a different vocabulary size than 4,096 change the scaling result?
+4. Is repeated wording something a small transformer should learn at all, or should retrieval supply it?
+5. How does a small open pretrained model score on the same validation text, and how much of our gap is
+   simply scale?
+6. Do point-in-time fundamental factors rank next-month returns at all (rank IC different from zero across
+   walk-forward folds)?
+7. Do boosted trees beat the best single factor, and does an LSTM add anything over trees?
+8. Do knowledge-graph features improve a ranking model? Until that is measured, graph neural networks are
+   not justified.
+9. Can supplier and customer relationships be extracted from filing text with quoted evidence at a useful
+   precision?
+10. Can a small fine-tuned model answer the instruction tasks better than its base model, and does
+    reinforcement learning on verifiable rewards add anything beyond supervised fine-tuning?
+11. Which licensed price source permits model training at a cost this project can justify?
