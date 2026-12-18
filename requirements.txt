@@ -1,0 +1,16 @@
+# ---- Core market data -------------------------------------------------------
+yfinance>=0.2.55          # primary quote source (no API key)
+pandas>=2.2.0
+numpy>=1.26.0
+requests>=2.32.0          # Green API calls + Stooq fallback + Nasdaq calendar
+
+# ---- Trading-calendar awareness (holidays + half-days) ----------------------
+pandas_market_calendars>=4.4.0
+
+# ---- Local development (.env loading). Not needed on GitHub Actions. --------
+python-dotenv>=1.0.1
+
+# ---- OPTIONAL: AI-written closing recap. Safe to remove. --------------------
+# Only used when ANTHROPIC_API_KEY is set; the bot falls back to a
+# deterministic, rules-based recap when it is absent or the call fails.
+anthropic>=0.69.0

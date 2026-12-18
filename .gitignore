@@ -1,0 +1,58 @@
+# ---- Credentials: never commit any of these --------------------------------
+.env
+.env.*
+!.env.example
+*.env
+secrets.json
+credentials.json
+credentials.*
+*.pem
+*.key
+*.p12
+*_secret*
+*_token*
+.netrc
+# "tokenizer" is a model component in this project, not a credential: keep
+# the lab's source and docs that carry the word in their names.
+!research/llm_lab/**/*_tokeniz*.py
+!research/llm_lab/**/*_tokeniz*.md
+
+# ---- Runtime state ---------------------------------------------------------
+.state/
+*.log
+
+# ---- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- OS / editor -----------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ---- LLM research lab ------------------------------------------------------
+.venv-research/
+# Generated outputs: weights, tokenizers, adapters, eval results. Keep only the
+# folder skeleton.
+research/llm_lab/artifacts/**
+!research/llm_lab/artifacts/*/
+!research/llm_lab/artifacts/*/.gitkeep
+# Downloaded models and datasets, wherever they land
+research/llm_lab/data/downloads/
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.ckpt
+*.npz
+*.bin
+
+# ---- Third-party papers: link to the official publication, do not upload ----
+*.pdf

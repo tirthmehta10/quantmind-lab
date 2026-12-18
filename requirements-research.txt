@@ -1,0 +1,29 @@
+# Research lab dependencies. Install ONLY into the separate research environment:
+#   uv venv .venv-research --python 3.14
+#   uv pip install --python .venv-research/bin/python -r requirements-research.txt
+# Never add these to requirements.txt: the WhatsApp bot must not depend on them.
+
+# Phase 1: tokenizer + next-token model (installed and in use)
+torch>=2.9
+numpy>=2.0
+pytest>=8.0
+
+# Apple-silicon array framework; benchmarked on this Mac, first used in Phase 5
+# (LoRA fine-tuning and local inference). Installed, not yet imported.
+mlx>=0.25
+
+# Phase 3: data platform. DuckDB is an in-process SQL engine (no server): it
+# stores the point-in-time tables as Parquet files and does the "as of" joins
+# for the quantitative panel and the knowledge graph. NetworkX (pure Python)
+# does graph traversal; PyTorch already installs it, it is listed because the
+# lab now imports it directly.
+duckdb>=1.1
+networkx>=3.0
+
+# Later phases: uncomment when that phase starts, not before.
+# transformers      # Phase 4: load pretrained models from Hugging Face
+# datasets          # Phase 3: financial dataset building
+# safetensors       # Phase 4: checkpoint format
+# peft              # Phase 5: LoRA on PyTorch
+# mlx-lm            # Phase 5: LoRA / QLoRA and inference on Apple silicon
+# trl               # Phase 6: GRPO and other RL fine-tuning
