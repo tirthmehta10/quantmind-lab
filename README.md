@@ -353,9 +353,10 @@ If you build on an idea that came from one of the two papers above, please cite 
 
 ## Licence and disclaimer
 
-**Licence.** No licence has been chosen for this repository yet. Until a `LICENSE` file is added, all
-rights are reserved by the maintainer: you are welcome to read the code and the documentation, but no
-permission to reuse them is granted.
+**Licence.** The code and documentation in this repository are released under the
+[MIT License](LICENSE), copyright (c) 2026 Tirth Mehta. Third-party datasets, papers and tools keep their
+own licences. None of them is included in this repository; they are listed in
+[REFERENCES.md](research/llm_lab/docs/research/REFERENCES.md).
 
 **Not financial advice.** This is a research and education project. Nothing in this repository, and nothing
 the bot posts, is investment advice. No model here has been shown to predict returns. The project has no

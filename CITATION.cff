@@ -25,6 +25,7 @@ keywords:
   - knowledge graphs
   - reinforcement learning
   - reproducible research
+license: MIT
 version: 0.3.0
 date-released: 2026-12-17
 # The two papers below inspired parts of this project. Their authors did not
