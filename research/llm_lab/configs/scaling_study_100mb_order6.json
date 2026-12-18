@@ -1,0 +1,38 @@
+{
+  "name": "scaling_study_100mb_order6",
+  "question": "What does capping the BPE n-gram at order 6 cost? Same text and scoring as scaling_study_100mb; only the longest context changes, from 8 tokens to 6.",
+  "dataset": "artifacts/datasets/pretrain/v1",
+  "seed": 1337,
+  "tokenizers": [
+    "bpe4096"
+  ],
+  "train_bytes": [
+    10000000,
+    100000000
+  ],
+  "eval_bytes": 2000000,
+  "early_stop_bytes": 150000,
+  "models": {},
+  "ngram": {
+    "max_order": {
+      "bytes": 16,
+      "bpe4096": 6
+    },
+    "discounts": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "note": "Measured on 100 MB: 39.4 million stored pairs, 2.0 GB of tables, 3.9 GB at peak, 73 s to fit; val 0.962 bits per byte against 0.954 at order 8. On 10 MB: 1.164 against 1.162."
+  },
+  "memorisation": {
+    "window_bytes": 50,
+    "samples": 32,
+    "sample_bytes": 400,
+    "recall_chunks": 32
+  },
+  "note": "Baselines only: there is no GPT in this config. --all runs the data audits and the two baselines."
+}

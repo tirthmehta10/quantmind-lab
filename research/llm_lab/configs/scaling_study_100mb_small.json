@@ -1,0 +1,59 @@
+{
+  "name": "scaling_study_100mb_small",
+  "question": "With BPE tokens and the small GPT at its usual 3,000 steps: is one pass over 100 MB better than eleven passes over 10 MB (1.095 bits per byte on val in the main study)?",
+  "dataset": "artifacts/datasets/pretrain/v1",
+  "seed": 1337,
+  "tokenizers": [
+    "bpe4096"
+  ],
+  "train_bytes": [
+    100000000
+  ],
+  "eval_bytes": 2000000,
+  "early_stop_bytes": 150000,
+  "models": {
+    "small": {
+      "block_size": 256,
+      "n_embd": 256,
+      "n_head": 8,
+      "n_layer": 6,
+      "ff_dim": 1024,
+      "dropout": 0.1,
+      "batch_size": 32,
+      "steps": 3000,
+      "learning_rate": 0.0006,
+      "min_lr": 6e-05,
+      "warmup_steps": 200,
+      "weight_decay": 0.1,
+      "grad_clip": 1.0,
+      "eval_interval": 250,
+      "patience": 4,
+      "eval_batch": 64,
+      "device": "mps"
+    }
+  },
+  "ngram": {
+    "max_order": {
+      "bytes": 16,
+      "bpe4096": 8
+    },
+    "discounts": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "note": "Order 8, as in the main study. Measured on 100 MB (2026-12-17): 72.1 million stored pairs, 4.3 GB of tables, 5.5 GB at peak, 115 s to fit. The first run of this study was capped at order 6 because an estimate made beforehand (10 GB at peak) said order 8 would not fit; that result is kept in artifacts/eval/scaling_study_100mb_order6 (configs/scaling_study_100mb_order6.json)."
+  },
+  "memorisation": {
+    "window_bytes": 50,
+    "samples": 32,
+    "sample_bytes": 400,
+    "recall_chunks": 32
+  },
+  "device_note": "Chosen by measurement (scaling_study --benchmark, 2026-12-16): MPS ran nano 2.1-2.5x and small 3.0-3.2x faster than CPU.",
+  "out": "artifacts/eval/scaling_study_100mb",
+  "note": "Writes into the folder of scaling_study_100mb and reuses its 100 MB data audit and n-gram baseline."
+}

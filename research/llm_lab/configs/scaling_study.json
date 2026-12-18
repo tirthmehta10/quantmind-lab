@@ -1,0 +1,79 @@
+{
+  "name": "scaling_study",
+  "question": "On held-out companies in a later year, how do bits per byte change with training text (100 KB, 1 MB, 10 MB), tokenizer (bytes, BPE-4096) and model size, and do the GPTs beat Kneser-Ney n-grams fitted on the same text?",
+  "dataset": "artifacts/datasets/pretrain/v1",
+  "seed": 1337,
+  "tokenizers": [
+    "bytes",
+    "bpe4096"
+  ],
+  "train_bytes": [
+    100000,
+    1000000,
+    10000000
+  ],
+  "eval_bytes": 2000000,
+  "early_stop_bytes": 150000,
+  "models": {
+    "nano": {
+      "block_size": 64,
+      "n_embd": 128,
+      "n_head": 4,
+      "n_layer": 4,
+      "ff_dim": 512,
+      "dropout": 0.1,
+      "batch_size": 32,
+      "steps": 8000,
+      "learning_rate": 0.001,
+      "min_lr": 0.0001,
+      "warmup_steps": 100,
+      "weight_decay": 0.1,
+      "grad_clip": 1.0,
+      "eval_interval": 500,
+      "patience": 4,
+      "eval_batch": 256,
+      "device": "mps"
+    },
+    "small": {
+      "block_size": 256,
+      "n_embd": 256,
+      "n_head": 8,
+      "n_layer": 6,
+      "ff_dim": 1024,
+      "dropout": 0.1,
+      "batch_size": 32,
+      "steps": 3000,
+      "learning_rate": 0.0006,
+      "min_lr": 6e-05,
+      "warmup_steps": 200,
+      "weight_decay": 0.1,
+      "grad_clip": 1.0,
+      "eval_interval": 250,
+      "patience": 4,
+      "eval_batch": 64,
+      "device": "mps"
+    }
+  },
+  "ngram": {
+    "max_order": {
+      "bytes": 16,
+      "bpe4096": 8
+    },
+    "discounts": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "note": "Measured 2026-12-16: on 10 MB the byte model's dev loss was still falling at order 12 and the BPE model's at order 6, so the limits sit above both."
+  },
+  "memorisation": {
+    "window_bytes": 50,
+    "samples": 32,
+    "sample_bytes": 400,
+    "recall_chunks": 32
+  },
+  "device_note": "Chosen by measurement (scaling_study --benchmark, 2026-12-16): MPS ran nano 2.1-2.5x and small 3.0-3.2x faster than CPU."
+}

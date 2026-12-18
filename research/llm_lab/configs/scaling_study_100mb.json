@@ -1,0 +1,58 @@
+{
+  "name": "scaling_study_100mb",
+  "question": "With BPE tokens and the nano GPT: at three times the training steps (24,000), does ten times more text (100 MB against 10 MB) lower bits per byte on held-out companies, and does the extra training alone help on 10 MB?",
+  "dataset": "artifacts/datasets/pretrain/v1",
+  "seed": 1337,
+  "tokenizers": [
+    "bpe4096"
+  ],
+  "train_bytes": [
+    10000000,
+    100000000
+  ],
+  "eval_bytes": 2000000,
+  "early_stop_bytes": 150000,
+  "models": {
+    "nano_long": {
+      "block_size": 64,
+      "n_embd": 128,
+      "n_head": 4,
+      "n_layer": 4,
+      "ff_dim": 512,
+      "dropout": 0.1,
+      "batch_size": 32,
+      "steps": 24000,
+      "learning_rate": 0.001,
+      "min_lr": 0.0001,
+      "warmup_steps": 100,
+      "weight_decay": 0.1,
+      "grad_clip": 1.0,
+      "eval_interval": 1000,
+      "patience": 4,
+      "eval_batch": 256,
+      "device": "mps"
+    }
+  },
+  "ngram": {
+    "max_order": {
+      "bytes": 16,
+      "bpe4096": 8
+    },
+    "discounts": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "note": "Order 8, as in the main study. Measured on 100 MB (2026-12-17): 72.1 million stored pairs, 4.3 GB of tables, 5.5 GB at peak, 115 s to fit. The first run of this study was capped at order 6 because an estimate made beforehand (10 GB at peak) said order 8 would not fit; that result is kept in artifacts/eval/scaling_study_100mb_order6 (configs/scaling_study_100mb_order6.json)."
+  },
+  "memorisation": {
+    "window_bytes": 50,
+    "samples": 32,
+    "sample_bytes": 400,
+    "recall_chunks": 32
+  },
+  "device_note": "Chosen by measurement (scaling_study --benchmark, 2026-12-16): MPS ran nano 2.1-2.5x and small 3.0-3.2x faster than CPU."
+}
