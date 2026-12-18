@@ -1,0 +1,200 @@
+name: WhatsApp Market Bot
+
+# =============================================================================
+#  SCHEDULING — how ET times survive daylight saving
+# =============================================================================
+#  GitHub Actions cron is UTC-only. New York is UTC-4 in summer (EDT) and UTC-5
+#  in winter (EST), so a single UTC cron drifts by an hour twice a year.
+#
+#  Fix: fire each job at BOTH candidate UTC times, and let main.py check the
+#  real ET clock and exit quietly unless it is inside a narrow window. Exactly
+#  one of the two firings lands inside the window, all year round.
+#
+#   Job         Target ET   Cron (UTC)            Lands at (EDT / EST)
+#   ─────────── ─────────── ───────────────────── ─────────────────────
+#   premarket   08:00       0 12,13 * * 1-5       08:00 ✓ / 07:00 ✗
+#                                                 09:00 ✗ / 08:00 ✓
+#   midday      12:30       30 16,17 * * 1-5      12:30 ✓ / 11:30 ✗
+#                                                 13:30 ✗ / 12:30 ✓
+#   close       16:15       15 20,21 * * 1-5      16:15 ✓ / 15:15 ✗
+#                                                 17:15 ✗ / 16:15 ✓
+#   close       13:15       15 17,18 * * 1-5      half-days only; on a normal
+#   (half-day)                                    day this is outside the
+#                                                 window and exits silently.
+#
+#  A "wrong" firing exits 0, not 1 — otherwise the repo would show a red cross
+#  every single day. Look for the "outside the ... window" line in the log.
+#
+#  Note: GitHub delays scheduled runs by a few minutes under load (occasionally
+#  15+). The 45-minute windows absorb that.
+# =============================================================================
+
+on:
+  schedule:
+    - cron: '0 12,13 * * 1-5'    # premarket  → 08:00 ET
+    - cron: '30 16,17 * * 1-5'   # midday     → 12:30 ET
+    - cron: '15 20,21 * * 1-5'   # close      → 16:15 ET
+    - cron: '15 17,18 * * 1-5'   # close      → 13:15 ET (half-days)
+
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which update to run'
+        required: true
+        default: 'premarket'
+        type: choice
+        options: [premarket, midday, close]
+      force:
+        description: 'Ignore the time window and the already-sent check'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Build the message but do NOT send it'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read          # the bot never writes to the repository
+
+concurrency:
+  group: market-bot       # never let two runs post at the same time
+  cancel-in-progress: false
+
+jobs:
+  # ===========================================================================
+  #  A) PRE-MARKET BRIEF — ~8:00 AM ET
+  # ===========================================================================
+  premarket:
+    if: >-
+      github.event.schedule == '0 12,13 * * 1-5' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'premarket')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Carries the "already sent today" marker between runs so a re-run of the
+      # same job cannot double-post. Best-effort; the send windows are the
+      # primary duplicate guard.
+      - name: Restore send-state cache
+        uses: actions/cache@v4
+        with:
+          path: .state
+          key: market-bot-state-${{ github.run_id }}
+          restore-keys: market-bot-state-
+
+      - name: Post pre-market brief
+        env:
+          GREEN_API_ID_INSTANCE: ${{ secrets.GREEN_API_ID_INSTANCE }}
+          GREEN_API_TOKEN:       ${{ secrets.GREEN_API_TOKEN }}
+          GREEN_API_URL:         ${{ secrets.GREEN_API_URL }}
+          ALLOWED_GROUP_ID:      ${{ secrets.ALLOWED_GROUP_ID }}
+          ALERT_CHAT_ID:         ${{ secrets.ALERT_CHAT_ID }}
+          ALLOW_ALERT_CHAT:      ${{ vars.ALLOW_ALERT_CHAT }}
+          ANTHROPIC_API_KEY:     ${{ secrets.ANTHROPIC_API_KEY }}
+          ENABLE_MIDDAY:         ${{ vars.ENABLE_MIDDAY }}
+          ANNOUNCE_HOLIDAYS:     ${{ vars.ANNOUNCE_HOLIDAYS }}
+          LOG_LEVEL:             ${{ vars.LOG_LEVEL }}
+        run: |
+          python main.py --mode premarket \
+            ${{ inputs.force == true && '--force' || '' }} \
+            ${{ inputs.dry_run == true && '--dry-run' || '' }}
+
+  # ===========================================================================
+  #  B) MIDDAY PULSE — ~12:30 PM ET  (toggle with the ENABLE_MIDDAY variable)
+  # ===========================================================================
+  midday:
+    if: >-
+      github.event.schedule == '30 16,17 * * 1-5' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'midday')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore send-state cache
+        uses: actions/cache@v4
+        with:
+          path: .state
+          key: market-bot-state-${{ github.run_id }}
+          restore-keys: market-bot-state-
+
+      - name: Post midday pulse
+        env:
+          GREEN_API_ID_INSTANCE: ${{ secrets.GREEN_API_ID_INSTANCE }}
+          GREEN_API_TOKEN:       ${{ secrets.GREEN_API_TOKEN }}
+          GREEN_API_URL:         ${{ secrets.GREEN_API_URL }}
+          ALLOWED_GROUP_ID:      ${{ secrets.ALLOWED_GROUP_ID }}
+          ALERT_CHAT_ID:         ${{ secrets.ALERT_CHAT_ID }}
+          ALLOW_ALERT_CHAT:      ${{ vars.ALLOW_ALERT_CHAT }}
+          ANTHROPIC_API_KEY:     ${{ secrets.ANTHROPIC_API_KEY }}
+          ENABLE_MIDDAY:         ${{ vars.ENABLE_MIDDAY }}
+          ANNOUNCE_HOLIDAYS:     ${{ vars.ANNOUNCE_HOLIDAYS }}
+          LOG_LEVEL:             ${{ vars.LOG_LEVEL }}
+        run: |
+          python main.py --mode midday \
+            ${{ inputs.force == true && '--force' || '' }} \
+            ${{ inputs.dry_run == true && '--dry-run' || '' }}
+
+  # ===========================================================================
+  #  C) CLOSING WRAP — ~4:15 PM ET (and ~1:15 PM ET on half-days)
+  # ===========================================================================
+  close:
+    if: >-
+      github.event.schedule == '15 20,21 * * 1-5' ||
+      github.event.schedule == '15 17,18 * * 1-5' ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'close')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore send-state cache
+        uses: actions/cache@v4
+        with:
+          path: .state
+          key: market-bot-state-${{ github.run_id }}
+          restore-keys: market-bot-state-
+
+      - name: Post closing wrap
+        env:
+          GREEN_API_ID_INSTANCE: ${{ secrets.GREEN_API_ID_INSTANCE }}
+          GREEN_API_TOKEN:       ${{ secrets.GREEN_API_TOKEN }}
+          GREEN_API_URL:         ${{ secrets.GREEN_API_URL }}
+          ALLOWED_GROUP_ID:      ${{ secrets.ALLOWED_GROUP_ID }}
+          ALERT_CHAT_ID:         ${{ secrets.ALERT_CHAT_ID }}
+          ALLOW_ALERT_CHAT:      ${{ vars.ALLOW_ALERT_CHAT }}
+          ANTHROPIC_API_KEY:     ${{ secrets.ANTHROPIC_API_KEY }}
+          ENABLE_MIDDAY:         ${{ vars.ENABLE_MIDDAY }}
+          ANNOUNCE_HOLIDAYS:     ${{ vars.ANNOUNCE_HOLIDAYS }}
+          LOG_LEVEL:             ${{ vars.LOG_LEVEL }}
+        run: |
+          python main.py --mode close \
+            ${{ inputs.force == true && '--force' || '' }} \
+            ${{ inputs.dry_run == true && '--dry-run' || '' }}
