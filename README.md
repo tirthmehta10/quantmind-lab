@@ -1,0 +1,362 @@
+# QuantMind Lab — Financial AI & Quantitative Research
+
+**Maintainer:** [Tirth Mehta](https://github.com/tirthmehta10)<br>
+**Development status:** Active Research and Development
+
+QuantMind Lab is an ongoing, research-driven financial AI engineering project. Its goal is to research,
+implement, train, evaluate and eventually deploy financial AI models that are developed independently: the
+tokenizers, the transformer, the datasets and the evaluation tools are written and tested in this
+repository.
+
+The project combines:
+
+- custom transformer architectures
+- financial language model pretraining
+- financial dataset engineering
+- supervised fine-tuning
+- quantitative machine learning
+- financial knowledge graphs
+- reinforcement learning
+- financial reasoning
+- real-time market intelligence
+
+This is not a finished commercial product, and it is not a simple wrapper around a hosted model's API. It
+is a research record. Each component is measured against a baseline and reported with its failures as well
+as its successes. **Development is ongoing: more models and experiments will be added in future releases.**
+
+## Contents
+
+- [The repository at a glance](#the-repository-at-a-glance)
+- [Development status](#development-status)
+- [Results so far](#results-so-far)
+- [Research Foundations and Academic Inspiration](#research-foundations-and-academic-inspiration)
+- [Open-source research resources](#open-source-research-resources)
+- [Research integrity](#research-integrity)
+- [Quick start](#quick-start)
+- [The market intelligence bot](#the-market-intelligence-bot)
+- [Data and licences](#data-and-licences)
+- [Documentation](#documentation)
+- [Roadmap and releases](#roadmap-and-releases)
+- [Citing this project](#citing-this-project)
+- [Licence and disclaimer](#licence-and-disclaimer)
+
+## The repository at a glance
+
+| Part | Where | What it is |
+|---|---|---|
+| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, evaluation tools and every recorded experiment. 429 automated tests. |
+| **Market intelligence bot** | repository root; guide in [`docs/WHATSAPP_BOT.md`](docs/WHATSAPP_BOT.md) | A WhatsApp bot that posts three market updates on each US trading day and answers questions in one group. Today it works from live market-data tools and a hosted language model. It is where a locally trained model will be deployed once one has passed evaluation. |
+
+The two parts are isolated. The bot never imports the lab and never installs its machine-learning
+libraries. Tests enforce both rules.
+
+## Development status
+
+**Active research and development.** The lists below were checked against the repository on
+17 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
+result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
+
+### Completed
+
+| Component | Evidence in the repository |
+|---|---|
+| Character tokenizer and bigram language model | `tokenizer/char_tokenizer.py`, `models/bigram.py`; [guide 01](research/llm_lab/docs/01_tokenizer_and_bigram.md) |
+| Custom GPT transformer from scratch | `models/attention.py`, `models/gpt.py`: causal self-attention, multi-head attention, pre-norm blocks, 816,705 parameters; [guide 02](research/llm_lab/docs/02_attention_and_gpt.md) |
+| Local training and inference | `training/train_gpt.py` (training loop, schedule, checkpoints), `demos/playground.py` (prompts to a saved model) |
+| BPE tokenizer | `tokenizer/bpe.py`: byte-level byte-pair encoding trained from scratch, 4,096 entries |
+| Financial dataset engineering | A licence gate in front of every download, a raw store with SHA-256 manifests, point-in-time tables, and four separate datasets (pretraining text, instruction records, factor tables, reward tasks); [guide 03](research/llm_lab/docs/03_financial_data_platform.md) |
+| SEC EDGAR ingestion | `data/sources/sec_edgar.py`, `data/ingest.py`: rate-limited and cached; new data is collected, staged, verified and only then promoted. 129,124 filings, 123,432 dated events and 2.23 million statement figures for 664 companies of the historical S&P 500. Run by hand so far, not yet on a daily schedule |
+| Financial knowledge graph | `graph/kg.py`: 1,793 nodes and 124,761 edges, each edge with its evidence and two dates. Supplier, customer and competitor edges are deliberately empty until an extraction step can quote its evidence; [guide](research/llm_lab/docs/guides/financial_knowledge_graph.md) |
+| Financial instruction datasets | `data/build_sft.py`: 24,312 training, 3,106 development and 3,375 sealed test records, each with a program that was executed and checked |
+| Verifiable reinforcement learning task datasets | `data/build_rl.py`, `eval/verifiable.py`: 4,731 training, 2,153 development and 2,409 sealed test tasks that a program can score. These are datasets and a reward function; no reinforcement learning has been run |
+| Controlled dataset scaling experiments | `training/scaling_study.py`: 100 KB to 100 MB of text, two tokenizers, two model sizes, with follow-up runs |
+| Reproducible model evaluation | `eval/`: bits per byte, paired bootstrap intervals over companies, fixed seeds, every setting in `configs/` |
+
+### In progress
+
+| Work | State today |
+|---|---|
+| Extended financial GPT pretraining | The first extended runs are recorded (24,000 steps on 10 MB and on 100 MB of filings). Next is a 72,000-step run on 100 MB with saved checkpoints. The target is the n-gram baseline's 0.954 bits per byte |
+| Historical stock price ingestion | **Blocked on a licensed source.** Eight providers were reviewed. The table contracts and the label code exist and are tested on synthetic prices. No price data has been collected |
+| Point-in-time quantitative training datasets | The factor panel is built: 388,488 values over 131 month-end dates, from statement figures and macro series. Return labels and price-based factors wait for prices |
+
+### Planned
+
+| Work | Notes |
+|---|---|
+| Pretrained financial model benchmarking | Next step of Phase 4: score one small open pretrained model on our validation text as an outside reference. Not started |
+| Financial LoRA fine-tuning | With MLX on Apple silicon; the base model is scored first so the gain is measured |
+| LightGBM and XGBoost | Gradient-boosted trees on the factor panel; they must beat the best single factor |
+| ARIMA and LSTM forecasting | Each model must beat the one before it on identical walk-forward folds |
+| Financial sentiment intelligence | Held back by licences: no news dataset we reviewed may be used. The first candidate text is 8-K press releases from the SEC |
+| Market regime detection | Rules, a hidden Markov model and volatility clustering; a label may use past data only |
+| GRPO reinforcement learning | On the verifiable reward tasks, after a supervised baseline exists |
+| PPO-based market simulation | A research-only simulator with costs and slippage; starts only when prices and reproducible supervised baselines exist |
+| Portfolio risk optimization | Volatility, correlation, drawdown and concentration first, then allocation under limits |
+| Local financial LLM deployment | Quantised local inference, measured for speed and accuracy |
+| WhatsApp integration using our approved locally trained model | Behind a switch that is off by default, after a written evaluation; the hosted model stays as a fallback |
+
+**Not demonstrated and not claimed:** profitable stock prediction, any trading result, completed
+reinforcement learning, or a language model of ours that produces usable financial analysis.
+
+## Results so far
+
+Scores are on text the model did not train on. From the scaling study onwards they are in **bits per
+byte** (lower is better; it does not depend on the tokenizer), measured on annual-report text from
+companies that were never in the training set, in a later year. Intervals are 95% bootstrap intervals over
+companies. The n-gram is a Kneser-Ney count model, the classical baseline a neural language model has to
+beat.
+
+| Experiment | Result | Reading |
+|---|---|---|
+| Bigram character model, 4,225 parameters | Validation loss 2.47 nats per character | The floor for a model that sees one character |
+| GPT from scratch on 3.5 KB of text, 816,705 parameters | 2.42 ± 0.01 over five seeds; a count 3-gram scores 2.18. Trained longer, the GPT recites 46 of the 48 training sentences and its validation loss rises to 5.04 | **Negative.** With this little text the transformer memorises before it generalises |
+| Scaling study, 100 KB of filings | n-gram 1.961, best GPT 2.193 | **Negative.** The count model wins |
+| Scaling study, 1 MB | n-gram 1.488, best GPT 1.535 | **Negative.** The count model wins |
+| Scaling study, 10 MB | n-gram 1.162, GPT 1.055; difference −0.107 (−0.117 to −0.096) | **Positive.** The first win for the transformer, with BPE tokens. Byte-level GPTs still lose here |
+| 100 MB, equal training time of 11 minutes | n-gram 0.954, GPT 1.001; difference +0.047 (+0.026 to +0.071) | **Negative.** With ten times the text and the same minutes of training, the count model is ahead again |
+| 100 MB, split by repetition | On the 42% of validation text that does not repeat the training set: GPT 1.207, n-gram 1.243; difference −0.036 (−0.051 to −0.018) | **Mixed.** The transformer is ahead on new text; the n-gram wins overall by storing repeated wording |
+| Larger GPT (6.9 M parameters) on 100 MB | 1.057 after twice the training time of the smaller model, which scored 1.001 | **Negative.** On this hardware the limit is training time, not model size |
+| A price forecast that contains no information | 93% to 99% "accuracy" on price levels, 50% on direction | A price-level accuracy means nothing without a last-price baseline |
+
+Every row, with its configuration, command and caveats, is in
+[EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md). What these results do not show is in
+[LIMITATIONS.md](research/llm_lab/docs/research/LIMITATIONS.md).
+
+## Research Foundations and Academic Inspiration
+
+Two published papers shaped the direction of this project. They are cited as sources of ideas.
+
+- Their authors did not take part in QuantMind Lab and have not reviewed or endorsed it.
+- We have not reproduced the experimental results of either paper. Nothing in this repository confirms them.
+- The papers' PDF files are not redistributed here. Please use the official links below.
+
+### Paper 1: Analyzing Some Successful AI Models for Stock Investment Today
+
+> Vu Thanh Tung and Vu Thi Huong Giang (2026). "Analyzing Some Successful AI Models for Stock Investment
+> Today." *Eunomia – Rozwój Zrównoważony – Sustainable Development*, 2(112), pp. 121–135. Published by the
+> University of Applied Sciences in Racibórz. eISSN 2657-5760. Licence: CC BY-NC-ND 4.0.<br>
+> Official publication: <https://ojs.akademiarac.edu.pl/index.php/eunomia/article/view/336>
+
+The paper is a descriptive review of AI-run investment products: an exchange-traded fund managed with
+EquBot's model, and rule-based trading robots. It describes how such a system joins companies, news and
+economic factors in a knowledge graph and ranks companies from many kinds of information, and it discusses
+where AI in investing fails.
+
+| Idea that came from the paper | Our independently implemented work | State |
+|---|---|---|
+| EquBot-inspired financial intelligence: rank companies from many sources, with a person deciding | Ranking across companies as the quantitative objective, scored by rank IC (the correlation between predicted and realised ranks). The bot informs and explains; it never trades | Metric built and tested; ranking models planned |
+| Financial knowledge graphs | `graph/kg.py`: companies, securities, the index, industries and event kinds, stored in DuckDB and walked with NetworkX | Built: 1,793 nodes, 124,761 edges |
+| Evidence-backed company relationships | Every edge stores the document that states it, when the relationship held and when it became public. No relationship is inferred | Built for the relations we have evidence for; supplier, customer and competitor edges stay empty until they can be quoted from a filing |
+| Multi-factor stock analysis | A point-in-time factor panel from statement figures and macro series | Fundamental and macro factors built; price-based factors wait for prices |
+| Structured and unstructured financial data integration | One platform holds filing text, XBRL statement figures, dated 8-K events and macro series; every row records when it became public | Built; news is absent for licence reasons |
+| Market regime awareness | Regime detectors that may use past data only | Planned |
+| Portfolio risk assessment | Research-only risk analytics on any list of holdings | Planned |
+| Continuous model validation | Walk-forward validation with purging, sealed test splits, and ingestion that verifies new data and never retrains a model by itself | Tools built and tested on synthetic data; first real use waits for prices |
+
+### Paper 2: StockGenie
+
+> Felix Jobi, Nagaraj Menon K S, Revathy Biju, Shraya S Santhosh and Anu V Kottath (2026). "StockGenie:
+> AI-Driven Stock Market Assistant and Forecasting System." *International Journal on Emerging Research
+> Areas (IJERA)*, 6(1), pp. 205–210. ISSN 2230-9993. Licence: CC BY 4.0.<br>
+> DOI: <https://doi.org/10.5281/zenodo.19851699>
+
+The paper describes a platform for beginner investors that places price forecasting (ARIMA and LSTM),
+portfolio analysis, a practice trading simulator and a chatbot around one workflow. It inspired the
+following **planned** work:
+
+| Idea that came from the paper | Our planned work | State |
+|---|---|---|
+| ARIMA statistical forecasting | ARIMA per stock as the classical benchmark, on benchmark-relative returns instead of prices | Planned; waits for prices |
+| LSTM-based financial time-series modelling | An LSTM on each stock's factor history, kept only if it beats boosted trees | Planned |
+| Comparative forecasting benchmarks | A fixed ladder: forecasts that need no model, then ARIMA, boosted trees, LSTM. Each must beat the one before on identical folds | The no-model baselines and the metrics are built and tested on synthetic prices |
+| Portfolio risk analysis | Volatility, correlation, drawdown and concentration against a benchmark | Planned |
+| Virtual trading simulation | Historical replay with costs and slippage. It never places orders and has no broker connection | Planned |
+| AI-powered financial research assistants | The WhatsApp bot, later backed by our own model with retrieval | The bot runs today on a hosted model; our own model is the long-term goal |
+
+### What is independently ours
+
+These parts were designed and implemented in this project and come from neither paper: the tokenizers and
+the transformer written from scratch; the licence gate and source registry; point-in-time tables; splits by
+company and time with sealed test sets; the Kneser-Ney baseline and the scaling study; bits-per-byte
+evaluation with company-level bootstrap intervals; the verifiable reward function; and the simulation that
+shows why a price-level accuracy needs a last-price baseline.
+
+### How we read the two papers
+
+Paper 1 is a review and runs no experiment of its own. Paper 2 reports one results table, and its
+"prediction accuracy" column is not defined in the paper, so we do not treat its 92.6% as directional
+accuracy. Both papers gave us ideas to build and to test. Neither is used here as evidence that a method
+works. The full reading, with what each paper reports kept apart from our assessment and our proposals, is
+in [PAPER_ANALYSIS.md](research/llm_lab/docs/research/PAPER_ANALYSIS.md).
+
+## Open-source research resources
+
+Licences were read from each project's repository on 13 and 17 December 2026. No code or data from these
+projects is included in this repository. Full citations are in
+[REFERENCES.md](research/llm_lab/docs/research/REFERENCES.md).
+
+### Already used
+
+| Resource | Licence | How it is used here |
+|---|---|---|
+| [FinQA](https://github.com/czyssrs/FinQA) | MIT | Source records for the instruction dataset and the reward tasks: numerical reasoning over pages of financial reports |
+| [ConvFinQA](https://github.com/czyssrs/ConvFinQA) | MIT | The same two datasets: multi-turn numerical questions |
+| [TAT-QA](https://github.com/NExTplusplus/TAT-QA) | MIT (repository), CC BY 4.0 (Hugging Face mirror) | The same two datasets: questions over tables and text together |
+| [Andrej Karpathy's GPT-from-scratch resources](https://github.com/karpathy/nn-zero-to-hero) (the *Neural Networks: Zero to Hero* lectures, [nanoGPT](https://github.com/karpathy/nanoGPT)) | MIT | Educational reference for the order of Phases 1 and 2: a character-level bigram model, then self-attention, then a small GPT. The code in this repository was written for this project and is not copied from those repositories |
+| [Apple MLX](https://github.com/ml-explore/mlx) | MIT | Installed and benchmarked on the development machine (about 1.9 times the matrix-multiplication throughput of PyTorch on the same GPU). Not yet imported by any lab module |
+
+We use the three question-answering datasets with our own splits by company: 99 of the 100 companies in
+FinQA's official test file also appear in its training file.
+
+### Planned for future experiments
+
+| Resource | Licence | Planned relevance |
+|---|---|---|
+| [Hugging Face Transformers](https://github.com/huggingface/transformers) | Apache-2.0 | Loading a small open pretrained model to score on our validation text, and base models for fine-tuning |
+| [MLX-LM](https://github.com/ml-explore/mlx-lm) | MIT | LoRA and QLoRA fine-tuning and local inference on Apple silicon |
+| [Hugging Face TRL](https://github.com/huggingface/trl) | Apache-2.0 | GRPO training on the verifiable reward tasks |
+| [Microsoft Qlib](https://github.com/microsoft/qlib) | MIT | Reviewed as a method reference: its evaluation vocabulary (IC, rank IC, cost-aware backtests) and its order of baselines before deep models. Not a dependency; its bundled price data is not used |
+| [FinGPT](https://github.com/AI4Finance-Foundation/FinGPT) | MIT (code) | Reviewed as a recipe: a small open model adapted with LoRA on financial text. Its training sets are not used, for licence reasons |
+| [FinRL](https://github.com/AI4Finance-Foundation/FinRL) | MIT | Reference for the shape of a market environment in reinforcement learning. Its results are not relied on |
+| [Fin-R1](https://github.com/SUFE-AIFLM-Lab/Fin-R1) | Unverified: no licence file is detected | Reference for the order of training: supervised fine-tuning first, reinforcement learning second. The model itself is not used until its licence is verified |
+
+## Research integrity
+
+This project aims at honest, reproducible research. In practice:
+
+- **Unsuccessful experiments are published next to successful ones.** Five of the nine results above are
+  negative.
+- **Baselines come first.** No model is called good until it beats a stated baseline on the same data, and
+  a claim that one model beats another needs a paired interval that excludes zero.
+- **Test splits are sealed.** Three test sets are written read-only and hashed, and every access is logged.
+  All three have been opened 0 times; every number in this repository comes from development or validation
+  data.
+- **Our own mistakes stay on record**, for example a first model comparison that flattered the GPT and a
+  memory estimate that capped a baseline too low.
+- **Nothing is claimed before it is demonstrated.** There is no claim of profitable prediction and no
+  completed reinforcement learning. The project has no real-money trading integration.
+
+Where each topic is documented:
+
+| Topic | Document |
+|---|---|
+| Every experiment, successful or not | [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md) |
+| Model limitations, training constraints, overfitting and memorisation, generalisation, computational efficiency, unresolved questions | [LIMITATIONS.md](research/llm_lab/docs/research/LIMITATIONS.md) |
+| Statistical baseline comparisons | [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md) and [guide 03, section 8](research/llm_lab/docs/03_financial_data_platform.md) |
+| Data licensing restrictions | [`data/sources.json`](research/llm_lab/data/sources.json): 34 sources with licence, evidence and decision |
+| Missing market data and known biases | [LIMITATIONS.md](research/llm_lab/docs/research/LIMITATIONS.md) and [guide 03, section 14](research/llm_lab/docs/03_financial_data_platform.md) |
+
+## Quick start
+
+The lab is developed and tested with Python 3.14 on macOS with Apple silicon. Other platforms are untested.
+
+```bash
+git clone https://github.com/tirthmehta10/quantmind-lab.git
+cd quantmind-lab
+
+# the research environment (separate from the bot's)
+uv venv .venv-research --python 3.14
+uv pip install --python .venv-research/bin/python -r requirements-research.txt
+
+.venv-research/bin/python -m pytest                                    # 429 tests, under a minute
+.venv-research/bin/python -m research.llm_lab.training.train_char_lm   # Phase 1: bigram model, about 2 seconds
+.venv-research/bin/python -m research.llm_lab.demos.attention_demo     # self-attention, one matrix at a time
+.venv-research/bin/python -m research.llm_lab.training.train_gpt       # Phase 2: the GPT, about 40 seconds on an Apple GPU
+.venv-research/bin/python -m research.llm_lab.data.registry            # every data source and its licence decision
+```
+
+The tests and the Phase 1 and 2 commands need no downloads. The Phase 3 datasets are built on your own
+machine from the public sources (about 4 GB); the commands are in the
+[lab README](research/llm_lab/README.md).
+
+## The market intelligence bot
+
+The repository root holds a WhatsApp bot that posts a pre-market brief (8:00), a midday pulse (12:30) and a
+closing wrap (4:15, New York time) on each US trading day, and answers @mentions in one group with live
+numbers and a plain-language read. Setup, operation and costs:
+[docs/WHATSAPP_BOT.md](docs/WHATSAPP_BOT.md).
+
+Today the question answering and the optional closing recap call a hosted model (Anthropic's Claude API);
+without a key the recap falls back to a rules-based summary. Replacing the hosted model with our own
+locally trained one, with the hosted model kept as a fallback, is the long-term goal of the lab and is not
+done.
+
+Its security rules are enforced in code and checked by `python test_guards.py`:
+
+1. **One destination.** The bot can message only the one group id it is configured with.
+2. **It reads only what it must.** It never reads chat history.
+3. **No hard-coded credentials.** Everything comes from environment variables; `.env` is git-ignored.
+4. **No secret in any log.** Every log line passes through a redaction filter.
+5. **No bot signature.** Messages are sent exactly as composed.
+
+The scheduled workflow in `.github/workflows/` is switched off in this public repository and holds no
+secrets. To run the bot, use your own private copy as the guide describes.
+
+## Data and licences
+
+- **No dataset, model weight or credential is stored in this repository.** Downloads, built datasets,
+  checkpoints and evaluation outputs are git-ignored and rebuilt locally.
+- **Licence before download.** The raw store refuses to fetch from a source that
+  [`data/sources.json`](research/llm_lab/data/sources.json) does not approve for the stated purpose. Of 34
+  sources reviewed, 12 are approved (9 in use), 12 rejected, 4 wait for an account or a purchase, 2 are
+  limited to non-commercial research and are not used, and 4 are method references.
+- **In use:** SEC EDGAR (public records), EDGAR-CORPUS (Apache-2.0), FinQA and ConvFinQA (MIT), TAT-QA
+  (MIT and CC BY 4.0), two S&P 500 membership lists (MIT and CC BY-SA 4.0), Federal Reserve H.15 rates and
+  Bureau of Labor Statistics series (US government, public domain).
+- **Not available:** daily prices and corporate actions (no licensed source yet), news and analyst
+  estimates (no usable licence found), filing text after 2020.
+- The bot reads quotes through `yfinance` with a Stooq fallback and the Nasdaq calendar. That data is shown
+  in messages only; it is not stored here and is not used for training. Anyone who deploys the bot is
+  responsible for following those providers' terms.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Lab README](research/llm_lab/README.md) | Phase table, commands, layout, architecture decisions, measured hardware |
+| [Guide 01: tokenizer and bigram](research/llm_lab/docs/01_tokenizer_and_bigram.md) | From text to numbers to a trained next-character model, with the maths |
+| [Guide 02: attention and GPT](research/llm_lab/docs/02_attention_and_gpt.md) | Self-attention, the transformer block, and an honest comparison with count models |
+| [Guide 03: the financial data platform](research/llm_lab/docs/03_financial_data_platform.md) | Licence gate, point-in-time tables, BPE, the four datasets, the scaling study |
+| [Guide: the financial knowledge graph](research/llm_lab/docs/guides/financial_knowledge_graph.md) | Nodes, edges, evidence and time |
+| [Paper analysis](research/llm_lab/docs/research/PAPER_ANALYSIS.md) | The two papers: what they report, our assessment, our proposals |
+| [References](research/llm_lab/docs/research/REFERENCES.md) | Papers, datasets, software and their licences |
+| [Experiments](research/llm_lab/docs/research/EXPERIMENTS.md) | The experiment register |
+| [Limitations](research/llm_lab/docs/research/LIMITATIONS.md) | What the work does not show |
+| [Roadmap](research/llm_lab/docs/ROADMAP.md) | Status and next milestones |
+| [Architecture and designs](research/llm_lab/docs/research/ARCHITECTURE_AND_ROADMAP.md) | The system architecture and the designs for what is not built yet |
+| [WhatsApp bot guide](docs/WHATSAPP_BOT.md) | Setup, security rules, operation, troubleshooting |
+
+## Roadmap and releases
+
+The next milestones are a longer pretraining run measured against the n-gram baseline, a licensed price
+source, and the first walk-forward test of the forecasting baselines. The full list is in
+[ROADMAP.md](research/llm_lab/docs/ROADMAP.md).
+
+Each research milestone is tagged as a release, and its results are added to the experiment register.
+`v0.3.0` covers Phases 1 to 3: the models from scratch, the data platform and the scaling study.
+
+## Citing this project
+
+Citation metadata is in [CITATION.cff](CITATION.cff); GitHub shows it under "Cite this repository".
+
+```bibtex
+@software{mehta_quantmind_lab,
+  author = {Mehta, Tirth},
+  title  = {QuantMind Lab: Financial AI and Quantitative Research},
+  year   = {2026},
+  url    = {https://github.com/tirthmehta10/quantmind-lab}
+}
+```
+
+If you build on an idea that came from one of the two papers above, please cite the paper.
+
+## Licence and disclaimer
+
+**Licence.** No licence has been chosen for this repository yet. Until a `LICENSE` file is added, all
+rights are reserved by the maintainer: you are welcome to read the code and the documentation, but no
+permission to reuse them is granted.
+
+**Not financial advice.** This is a research and education project. Nothing in this repository, and nothing
+the bot posts, is investment advice. No model here has been shown to predict returns. The project has no
+real-money trading integration.

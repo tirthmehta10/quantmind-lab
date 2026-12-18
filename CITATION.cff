@@ -1,0 +1,74 @@
+cff-version: 1.2.0
+message: "If you use this project, please cite it with the metadata below."
+title: "QuantMind Lab — Financial AI & Quantitative Research"
+type: software
+authors:
+  - given-names: Tirth
+    family-names: Mehta
+repository-code: "https://github.com/tirthmehta10/quantmind-lab"
+url: "https://github.com/tirthmehta10/quantmind-lab"
+abstract: >-
+  QuantMind Lab is an ongoing research and engineering project on financial AI.
+  It contains transformer language models written and trained from scratch, a
+  licence-checked, point-in-time financial data platform built on SEC EDGAR,
+  financial instruction datasets, verifiable reward-task datasets, a financial
+  knowledge graph, and a reproducible evaluation protocol that compares every
+  model with statistical baselines. Development is active. Unsuccessful
+  experiments are published alongside successful ones, and no claim of
+  profitable prediction is made.
+keywords:
+  - financial machine learning
+  - language models
+  - transformers
+  - quantitative finance
+  - financial datasets
+  - knowledge graphs
+  - reinforcement learning
+  - reproducible research
+version: 0.3.0
+date-released: 2026-12-17
+# The two papers below inspired parts of this project. Their authors did not
+# take part in it, and their results have not been reproduced here.
+references:
+  - type: article
+    title: "Analyzing Some Successful AI Models for Stock Investment Today"
+    authors:
+      - family-names: Vu
+        given-names: Thanh Tung
+      - family-names: Vu
+        given-names: Thi Huong Giang
+    journal: "Eunomia – Rozwój Zrównoważony – Sustainable Development"
+    volume: 112
+    issue: 2
+    year: 2026
+    start: 121
+    end: 135
+    issn: "2657-5760"
+    publisher:
+      name: "University of Applied Sciences in Racibórz"
+    url: "https://ojs.akademiarac.edu.pl/index.php/eunomia/article/view/336"
+    notes: "Printed as issue 2(112)/2026. Licence: CC BY-NC-ND 4.0."
+  - type: article
+    title: "StockGenie: AI-Driven Stock Market Assistant and Forecasting System"
+    authors:
+      - family-names: Jobi
+        given-names: Felix
+      # Printed as "Nagaraj Menon K S"; the paper does not mark the family name.
+      - family-names: "Menon K S"
+        given-names: Nagaraj
+      - family-names: Biju
+        given-names: Revathy
+      - family-names: Santhosh
+        given-names: "Shraya S"
+      - family-names: Kottath
+        given-names: "Anu V"
+    journal: "International Journal on Emerging Research Areas (IJERA)"
+    volume: 6
+    issue: 1
+    year: 2026
+    start: 205
+    end: 210
+    issn: "2230-9993"
+    doi: 10.5281/zenodo.19851699
+    url: "https://doi.org/10.5281/zenodo.19851699"
+    notes: "Licence: CC BY 4.0."
