@@ -1,0 +1,28 @@
+{
+  "model": {
+    "vocab_size": 65,
+    "block_size": 64,
+    "n_embd": 32,
+    "n_head": 4,
+    "n_layer": 2,
+    "ff_dim": 64,
+    "dropout": 0.0
+  },
+  "train": {
+    "seed": 1337,
+    "batch_size": 32,
+    "steps": 300,
+    "learning_rate": 0.005,
+    "min_lr": 0.0001,
+    "warmup_steps": 10,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "eval_interval": 25,
+    "train_fraction": 0.9,
+    "device": "cpu",
+    "sample_tokens": 400,
+    "sample_temperature": 0.8,
+    "sample_prompts": ["The ", "Investors ", "Gold "],
+    "run_name": "nano_gpt_tiny"
+  }
+}

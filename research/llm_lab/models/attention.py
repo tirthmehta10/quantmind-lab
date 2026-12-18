@@ -1,0 +1,88 @@
+"""
+Causal self-attention, written out by hand (no nn.MultiheadAttention, no
+F.scaled_dot_product_attention) so every step is visible.
+
+Why attention exists
+--------------------
+The Phase 1 bigram model predicts from the current character only. Attention
+lets every position look back at all earlier positions and pull in whatever
+information is useful, with the model learning *where* to look.
+
+Shapes (B batch, T time, D = n_embd model width, hs = head size, H heads):
+
+    x          (B, T, D)
+    q = x Wq   (B, T, hs)     "what am I looking for?"
+    k = x Wk   (B, T, hs)     "what do I contain?"
+    v = x Wv   (B, T, hs)     "what do I hand over if chosen?"
+    scores = q kᵀ / √hs        (B, T, T)   scores[b, i, j]: how much position i wants j
+    mask out j > i             (future positions get -inf)
+    weights = softmax(scores)  (B, T, T)   each row sums to 1
+    out = weights v            (B, T, hs)  weighted average of the chosen values
+
+Multi-head: H heads with hs = D / H run side by side, their outputs are
+concatenated back to (B, T, D), then mixed by an output projection.
+"""
+
+from __future__ import annotations
+
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class Head(nn.Module):
+    """One head of causal self-attention."""
+
+    def __init__(self, n_embd: int, head_size: int, block_size: int, dropout: float = 0.0) -> None:
+        super().__init__()
+        self.head_size = head_size
+        # Three learned projections, (D -> hs) each, without biases (as in
+        # nanoGPT-style models). What each bias would have done:
+        #   key bias b:    adds q_i·b to every score in row i; softmax ignores a
+        #                  constant added to a whole row, so it changes nothing.
+        #   query bias b:  adds b·k_j, a fixed preference for certain keys that
+        #                  does not depend on who is asking. Not redundant, just
+        #                  a small capacity we leave out.
+        #   value bias b:  every output gets the same +b (weights sum to 1), which
+        #                  the output projection's own bias already provides.
+        self.query = nn.Linear(n_embd, head_size, bias=False)
+        self.key = nn.Linear(n_embd, head_size, bias=False)
+        self.value = nn.Linear(n_embd, head_size, bias=False)
+        # Lower-triangular ones: mask[i, j] = 1 when j <= i (allowed to look).
+        # A buffer, not a parameter: moves with .to(device), is never trained.
+        self.register_buffer("mask", torch.tril(torch.ones(block_size, block_size)))
+        self.dropout = nn.Dropout(dropout)
+        self.last_weights: torch.Tensor | None = None  # for inspection / demos
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        B, T, _ = x.shape
+        q = self.query(x)                                     # (B, T, hs)
+        k = self.key(x)                                       # (B, T, hs)
+        v = self.value(x)                                     # (B, T, hs)
+
+        scores = q @ k.transpose(-2, -1)                      # (B, T, hs) @ (B, hs, T) -> (B, T, T)
+        scores = scores / math.sqrt(self.head_size)           # keep variance ~1 so softmax isn't saturated
+        scores = scores.masked_fill(self.mask[:T, :T] == 0, float("-inf"))  # hide the future
+        weights = F.softmax(scores, dim=-1)                   # (B, T, T); each row sums to 1
+        self.last_weights = weights.detach()
+        weights = self.dropout(weights)                       # randomly drop some links while training
+        return weights @ v                                    # (B, T, T) @ (B, T, hs) -> (B, T, hs)
+
+
+class MultiHeadAttention(nn.Module):
+    """H heads in parallel, concatenated, then an output projection D -> D."""
+
+    def __init__(self, n_embd: int, n_head: int, block_size: int, dropout: float = 0.0) -> None:
+        super().__init__()
+        if n_embd % n_head != 0:
+            raise ValueError(f"n_embd ({n_embd}) must be divisible by n_head ({n_head})")
+        head_size = n_embd // n_head
+        self.heads = nn.ModuleList(Head(n_embd, head_size, block_size, dropout) for _ in range(n_head))
+        self.proj = nn.Linear(n_embd, n_embd)   # mixes what the different heads found
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = torch.cat([head(x) for head in self.heads], dim=-1)  # H × (B, T, hs) -> (B, T, D)
+        return self.dropout(self.proj(out))                        # (B, T, D)

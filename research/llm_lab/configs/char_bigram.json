@@ -1,0 +1,16 @@
+{
+  "seed": 1337,
+  "embed_dim": 32,
+  "block_size": 32,
+  "batch_size": 32,
+  "steps": 3000,
+  "learning_rate": 0.01,
+  "weight_decay": 0.0,
+  "eval_interval": 300,
+  "eval_batches": 50,
+  "train_fraction": 0.9,
+  "device": "cpu",
+  "sample_tokens": 300,
+  "sample_temperature": 0.8,
+  "sample_prompt": "The "
+}

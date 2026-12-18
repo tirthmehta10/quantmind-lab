@@ -1,0 +1,16 @@
+{
+  "seeds": [1337, 1, 2, 3, 4],
+  "dev_fraction": 0.1,
+  "eval_block_size": 64,
+  "count_ngram": {
+    "orders": [1, 2, 3, 4, 5, 6],
+    "alphas": [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256]
+  },
+  "neural": [
+    {"name": "neural bigram", "kind": "bigram", "config": "char_bigram.json", "eval_interval": 25},
+    {"name": "nano GPT tiny", "kind": "gpt", "config": "nano_gpt_tiny.json", "eval_interval": 25},
+    {"name": "nano GPT small", "kind": "gpt", "config": "nano_gpt_small.json", "eval_interval": 50},
+    {"name": "nano GPT", "kind": "gpt", "config": "nano_gpt.json", "eval_interval": 25, "stop_step": 600}
+  ],
+  "bootstrap": {"n_boot": 10000, "seed": 0, "compare_orders": [2, 3]}
+}
