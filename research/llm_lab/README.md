@@ -17,6 +17,7 @@ ourselves, with Claude as an optional fallback instead of the main engine.
 | 1 | Character tokenizer + bigram next-token model, tests, training demo | **Done**: val loss 2.5296 at the last step (4,225 params); 2.47 when the stopping step is chosen fairly (Phase 2 study) |
 | 2 | Self-attention, multi-head attention, transformer block, QuantMind Nano GPT | **Done**: GPT built from scratch and tested (816,705 params). Fair 5-seed result: val 2.42 ± 0.01, slightly better than the bigram network (2.47), not distinguishable from a count bigram (2.44), well behind a count 3-gram (2.18). Trained to step 2,000 it recites 46 of the 48 training sentences (val 5.04) |
 | 3 | Financial data platform: licence gate, point-in-time tables, BPE tokenizer, four datasets, knowledge graph, daily ingestion, scaling study | **Done, except prices**: 4.08 GB collected from 9 approved sources; 129,124 filings, 123,432 events and 2.23 M statement figures for 664 index companies; four datasets built, three sealed test splits opened 0 times. Scaling study, in bits per byte on unseen companies: the Kneser-Ney n-gram wins on 100 KB and 1 MB; on 10 MB the BPE GPT wins (1.055 against 1.162 after 24,000 steps); on 100 MB, with the same eleven minutes of training, the n-gram is ahead again (0.954 against 1.001, paired interval +0.026 to +0.071), while the GPT stays ahead on the 42% of validation text that does not repeat the training set. No licensed price source yet, so no return labels |
+| 3.5 | Evaluation before training: QuantMind Bench, a verifier with named reasons, an interactive terminal | **Done**: 28 financial scenarios on real SEC and BLS data (one synthetic fixture and one synthetic edit, both labelled), keys checked by an independent recomputation; the verifier judges 435 of 435 planted wrong and rewritten answers correctly. The saved checkpoints pass 0 of 28 (they read 64 characters of 1,084 to 2,082-character prompts) and are at or below guessing on multiple choice: no financial ability shown |
 | 4 | Pretraining a small GPT; Hugging Face model loading | Planned |
 | 5 | Supervised fine-tuning, LoRA / QLoRA (MLX) | Planned |
 | 6 | Reward engineering, GRPO experiments | Planned |
@@ -36,7 +37,7 @@ From the repository root:
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                      # all lab tests (429, under a minute)
+.venv-research/bin/python -m pytest                                      # all lab tests (475, under a minute)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm     # train (~2 s)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm --device mps --no-save
 ```
@@ -44,6 +45,7 @@ uv pip install --python .venv-research/bin/python -r requirements-research.txt
 Learning material: [Phase 1: tokenizer and bigram](docs/01_tokenizer_and_bigram.md),
 [Phase 2: attention and GPT](docs/02_attention_and_gpt.md),
 [Phase 3: the financial data platform](docs/03_financial_data_platform.md),
+[Phase 3.5: evaluating financial answers](docs/evaluation/LEARNING_GUIDE.md),
 [guide: the financial knowledge graph](docs/guides/financial_knowledge_graph.md).
 Research notes: [analysis of two papers](docs/research/PAPER_ANALYSIS.md),
 [references](docs/research/REFERENCES.md),
@@ -51,6 +53,10 @@ Research notes: [analysis of two papers](docs/research/PAPER_ANALYSIS.md),
 [limitations](docs/research/LIMITATIONS.md),
 [roadmap](docs/ROADMAP.md),
 [architecture and designs](docs/research/ARCHITECTURE_AND_ROADMAP.md).
+Evaluation (Phase 3.5): [QF-Bench analysis](docs/evaluation/QF_BENCH_ANALYSIS.md),
+[benchmark architecture](docs/evaluation/BENCHMARK_ARCHITECTURE.md),
+[testing strategy](docs/evaluation/TESTING_STRATEGY.md),
+[Phase 3.5 status and roadmap](docs/evaluation/PHASE_3_5_ROADMAP.md).
 
 ```bash
 .venv-research/bin/python -m research.llm_lab.demos.attention_demo       # Q, K, V step by step
@@ -82,6 +88,17 @@ the source modules in `data/sources/` (a file already downloaded is reused); req
 .venv-research/bin/python -m research.llm_lab.data.build_sft             # rebuild one dataset (a sealed test split is compared, never rewritten)
 .venv-research/bin/python -m research.llm_lab.data.ingest --run --max-companies 5    # a capped pilot: collect, stage, verify, promote
 .venv-research/bin/python -m research.llm_lab.training.scaling_study --all            # resumable; about 1.5 hours in all
+```
+
+Phase 3.5, QuantMind Bench. Everything runs from the committed suite files, with no network and no
+database; the saved checkpoints join as solvers when they exist on disk:
+
+```bash
+.venv-research/bin/python -m research.llm_lab.bench                     # the interactive desk: choose, show, key, run, compare, why
+.venv-research/bin/python -m research.llm_lab.bench open QMB-023        # one scenario: the question and its input rows
+.venv-research/bin/python -m research.llm_lab.bench check               # the verifier's own test: 435 planted answers
+.venv-research/bin/python -m research.llm_lab.bench report              # every solver; writes artifacts/eval/bench/report.md
+.venv-research/bin/python -m research.llm_lab.bench.build --check       # rebuild from the database and compare (needs Phase 3 data)
 ```
 
 ---
@@ -152,6 +169,19 @@ Phase 3: the data platform
   docs/research/                paper analysis, references, experiment register, limitations,
                                 architecture and designs
   docs/ROADMAP.md               status and next milestones
+
+Phase 3.5: evaluation
+  bench/units.py                units in families, tolerance from the requested decimals
+  bench/schema.py               scenarios, keys and the vault that seals keys while a solver runs
+  bench/verify.py               four checks, a score and named reasons for every answer
+  bench/solvers.py              independent rule interpreter, baselines, saved checkpoints
+  bench/runner.py               runs, Wilson intervals, McNemar test, multiple choice, report
+  bench/mutations.py            the verifier's own test: planted wrong and rewritten answers
+  bench/terminal.py             the interactive desk
+  bench/build.py                builds and checks the suite from the reference tables
+  bench/suites/v0_1/            the frozen suite: scenarios.json (public), keys.json, MANIFEST.json
+  tests/test_bench_*.py         verifier, suite and terminal tests
+  docs/evaluation/              QF-Bench analysis, architecture, testing strategy, roadmap, learning guide
 ```
 
 Planned additions keep the same split: `data/sources/prices.py`, `quant/models/`
@@ -270,6 +300,16 @@ sizes. Details and numbers:
 [docs/03_financial_data_platform.md](docs/03_financial_data_platform.md).
 What is missing: daily prices (so no return labels), news, analyst
 estimates, filing text after 2020, supplier and customer links.
+
+**Phase 3.5 (done): evaluation before training.** QuantMind Bench 0.1: 28 scenarios
+in 14 categories, among them restated figures, point-in-time questions, stock splits,
+missing data, contradictions and questions with no answer. Every answer key is
+recomputed independently. The verifier gives a score from four checks (answer,
+evidence, calculation, format) and names the reason for each failure. The verifier
+itself is tested on 435 planted answers. The saved checkpoints pass nothing,
+because they cannot read the prompt. The first model that can will need a context of
+at least 1,163 BPE tokens. Details:
+[docs/evaluation/PHASE_3_5_ROADMAP.md](docs/evaluation/PHASE_3_5_ROADMAP.md).
 
 **Phase 3b: prices.** Blocked on a decision about the price source (see
 [the roadmap](docs/research/ARCHITECTURE_AND_ROADMAP.md), section 9). With

@@ -1,7 +1,7 @@
 # Roadmap
 
 **Development status: active research and development.** Last checked against the repository on
-17 December 2026.
+18 December 2026.
 
 This page says where the project stands and what comes next. The designs behind each planned item (inputs,
 method, how it is judged, when it may start) are in
@@ -25,6 +25,9 @@ Two rules govern the whole roadmap:
 - Verifiable reinforcement learning task datasets and their reward function (Phase 3; no training yet)
 - Controlled dataset scaling experiments from 100 KB to 100 MB (Phase 3)
 - Reproducible model evaluation: bits per byte, paired bootstrap intervals, sealed test splits (Phase 3)
+- Financial answer evaluation: QuantMind Bench 0.1, 28 scenarios with independently recomputed keys, a verifier
+  tested on 435 planted answers, and an interactive terminal (Phase 3.5;
+  [status and next steps](evaluation/PHASE_3_5_ROADMAP.md))
 
 ## In progress
 
@@ -39,6 +42,8 @@ Two rules govern the whole roadmap:
 | When | Work | Done when |
 |---|---|---|
 | Phase 4 | **Pretrained financial model benchmarking**: score one small open pretrained model on our validation text | Its bits per byte stand next to ours in the experiment register |
+| Next, Phase 3.5 follow-up | **Held-out financial benchmark**: the 14 QuantMind Bench categories rebuilt from validation companies and sealed | Built, sealed with an access log, and scored once per milestone |
+| Phase 4 | Context long enough for the benchmark | A model whose context holds the longest benchmark prompt with its answer (1,163 BPE tokens) is scored in answer mode, not only by multiple choice |
 | Phase 4 | Pretraining target | The GPT beats the Kneser-Ney n-gram on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported for new and for repeated text separately |
 | Phase 3b, with prices | First walk-forward test of the forecasting baselines and of each single factor | Rank IC per factor with its interval across folds, positive or not |
 | Phase 4, with prices | **ARIMA forecasting**, then **LightGBM and XGBoost** on the factor panel | Trees beat the best single factor on identical folds |
@@ -70,4 +75,5 @@ Each research milestone is tagged, and its results are added to the
 | Release | Contents |
 |---|---|
 | `v0.3.0` | Phases 1 to 3: tokenizers and GPT from scratch, the financial data platform, four datasets, the knowledge graph, the scaling study |
+| `v0.3.5` | Phase 3.5: QuantMind Bench 0.1, its verifier, terminal and documentation |
 | next | The extended pretraining run and the pretrained-model benchmark |

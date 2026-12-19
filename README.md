@@ -44,7 +44,7 @@ as its successes. **Development is ongoing: more models and experiments will be 
 
 | Part | Where | What it is |
 |---|---|---|
-| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, evaluation tools and every recorded experiment. 429 automated tests. |
+| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, a financial evaluation benchmark, evaluation tools and every recorded experiment. 475 automated tests. |
 | **Market intelligence bot** | repository root; guide in [`docs/WHATSAPP_BOT.md`](docs/WHATSAPP_BOT.md) | A WhatsApp bot that posts three market updates on each US trading day and answers questions in one group. Today it works from live market-data tools and a hosted language model. It is where a locally trained model will be deployed once one has passed evaluation. |
 
 The two parts are isolated. The bot never imports the lab and never installs its machine-learning
@@ -53,7 +53,7 @@ libraries. Tests enforce both rules.
 ## Development status
 
 **Active research and development.** The lists below were checked against the repository on
-17 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
+18 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
 result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 
 ### Completed
@@ -71,6 +71,7 @@ result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 | Verifiable reinforcement learning task datasets | `data/build_rl.py`, `eval/verifiable.py`: 4,731 training, 2,153 development and 2,409 sealed test tasks that a program can score. These are datasets and a reward function; no reinforcement learning has been run |
 | Controlled dataset scaling experiments | `training/scaling_study.py`: 100 KB to 100 MB of text, two tokenizers, two model sizes, with follow-up runs |
 | Reproducible model evaluation | `eval/`: bits per byte, paired bootstrap intervals over companies, fixed seeds, every setting in `configs/` |
+| Financial answer benchmark (Phase 3.5) | `bench/`: QuantMind Bench 0.1, 28 scenarios on real SEC and BLS data (one labelled synthetic fixture). Keys are recomputed independently; the verifier scores answer, evidence, calculation and format, names each failure, and judges 435 of 435 planted answers correctly; an interactive terminal shows question, inputs, expected answer and verdicts; [learning guide](research/llm_lab/docs/evaluation/LEARNING_GUIDE.md) |
 
 ### In progress
 
@@ -118,6 +119,8 @@ beat.
 | 100 MB, split by repetition | On the 42% of validation text that does not repeat the training set: GPT 1.207, n-gram 1.243; difference −0.036 (−0.051 to −0.018) | **Mixed.** The transformer is ahead on new text; the n-gram wins overall by storing repeated wording |
 | Larger GPT (6.9 M parameters) on 100 MB | 1.057 after twice the training time of the smaller model, which scored 1.001 | **Negative.** On this hardware the limit is training time, not model size |
 | A price forecast that contains no information | 93% to 99% "accuracy" on price levels, 50% on direction | A price-level accuracy means nothing without a last-price baseline |
+| QuantMind Bench 0.1: our saved checkpoints on 28 financial scenarios | 0 of 28 passed (95% interval 0% to 12%); multiple choice at or below guessing (2 to 5 of 28, chance 28%) | **Negative.** No financial ability shown. The models read the last 64 characters of prompts of 1,084 to 2,082 characters, and those characters are the same in every scenario |
+| The benchmark's own check | Reference and independent recomputation pass 28 of 28; 435 of 435 planted wrong and rewritten answers judged correctly; shortcut solvers pass at most 3 of 28 | **Finding.** The evaluation works before any model can use it |
 
 Every row, with its configuration, command and caveats, is in
 [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md). What these results do not show is in
@@ -259,14 +262,15 @@ cd quantmind-lab
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                    # 429 tests, under a minute
+.venv-research/bin/python -m pytest                                    # 475 tests, under a minute
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm   # Phase 1: bigram model, about 2 seconds
 .venv-research/bin/python -m research.llm_lab.demos.attention_demo     # self-attention, one matrix at a time
 .venv-research/bin/python -m research.llm_lab.training.train_gpt       # Phase 2: the GPT, about 40 seconds on an Apple GPU
 .venv-research/bin/python -m research.llm_lab.data.registry            # every data source and its licence decision
+.venv-research/bin/python -m research.llm_lab.bench                    # Phase 3.5: the benchmark's interactive terminal
 ```
 
-The tests and the Phase 1 and 2 commands need no downloads. The Phase 3 datasets are built on your own
+The tests, the Phase 1 and 2 commands and the benchmark need no downloads. The Phase 3 datasets are built on your own
 machine from the public sources (about 4 GB); the commands are in the
 [lab README](research/llm_lab/README.md).
 
@@ -319,6 +323,8 @@ secrets. To run the bot, use your own private copy as the guide describes.
 | [Guide 02: attention and GPT](research/llm_lab/docs/02_attention_and_gpt.md) | Self-attention, the transformer block, and an honest comparison with count models |
 | [Guide 03: the financial data platform](research/llm_lab/docs/03_financial_data_platform.md) | Licence gate, point-in-time tables, BPE, the four datasets, the scaling study |
 | [Guide: the financial knowledge graph](research/llm_lab/docs/guides/financial_knowledge_graph.md) | Nodes, edges, evidence and time |
+| [Guide 3.5: evaluating financial answers](research/llm_lab/docs/evaluation/LEARNING_GUIDE.md) | Units and tolerance, evidence, point in time, refusals, key isolation, mutation testing, intervals, and the link to reinforcement learning |
+| [Evaluation documents](research/llm_lab/docs/evaluation/) | QF-Bench analysis, benchmark architecture, testing strategy, Phase 3.5 status and roadmap |
 | [Paper analysis](research/llm_lab/docs/research/PAPER_ANALYSIS.md) | The two papers: what they report, our assessment, our proposals |
 | [References](research/llm_lab/docs/research/REFERENCES.md) | Papers, datasets, software and their licences |
 | [Experiments](research/llm_lab/docs/research/EXPERIMENTS.md) | The experiment register |
@@ -335,6 +341,7 @@ source, and the first walk-forward test of the forecasting baselines. The full l
 
 Each research milestone is tagged as a release, and its results are added to the experiment register.
 `v0.3.0` covers Phases 1 to 3: the models from scratch, the data platform and the scaling study.
+`v0.3.5` covers Phase 3.5: QuantMind Bench, the financial answer benchmark, with its verifier and terminal.
 
 ## Citing this project
 

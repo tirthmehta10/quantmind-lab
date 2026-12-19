@@ -221,10 +221,12 @@ research/llm_lab/
   quant/regimes.py  risk.py  simulator.py                                  designed (3b–6)
   tokenizer/  models/  training/  eval/     GPT, BPE, n-gram, study, rewards            built
   rl/                           grpo.py (track A), market_env.py (track B) designed (6)
-  tests/                        one test file per module                   429 tests
+  bench/                        QuantMind Bench: suite, verifier, terminal built (3.5)
+  tests/                        one test file per module                   475 tests
   docs/01, 02, 03               learning guides, one per phase             built
   docs/guides/                  one guide per component (knowledge graph)  built
   docs/research/                paper analysis; this document              built
+  docs/evaluation/              QF-Bench analysis, benchmark, tests, guide built
 ```
 
 ## 7. Data requirements

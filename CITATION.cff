@@ -12,8 +12,9 @@ abstract: >-
   It contains transformer language models written and trained from scratch, a
   licence-checked, point-in-time financial data platform built on SEC EDGAR,
   financial instruction datasets, verifiable reward-task datasets, a financial
-  knowledge graph, and a reproducible evaluation protocol that compares every
-  model with statistical baselines. Development is active. Unsuccessful
+  knowledge graph, a reproducible evaluation protocol that compares every
+  model with statistical baselines, and a financial answer benchmark whose
+  verifier is itself tested. Development is active. Unsuccessful
   experiments are published alongside successful ones, and no claim of
   profitable prediction is made.
 keywords:
@@ -26,8 +27,8 @@ keywords:
   - reinforcement learning
   - reproducible research
 license: MIT
-version: 0.3.0
-date-released: 2026-12-17
+version: 0.3.5
+date-released: 2026-12-18
 # The two papers below inspired parts of this project. Their authors did not
 # take part in it, and their results have not been reproduced here.
 references:

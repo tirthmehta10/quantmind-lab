@@ -33,6 +33,10 @@ How to read it:
 | [E13](#e13-a-price-forecast-with-no-information) | A price forecast with no information | finding |
 | [E14](#e14-licence-review-of-34-data-sources) | Licence review of 34 data sources | finding |
 | [E15](#e15-official-dataset-splits-share-companies) | Official dataset splits share companies | finding |
+| [E16](#e16-quantmind-bench-01-the-saved-checkpoints-on-28-financial-scenarios) | QuantMind Bench 0.1: the saved checkpoints on 28 financial scenarios | negative |
+| [E17](#e17-does-the-verifier-catch-planted-errors) | Does the verifier catch planted errors? | finding |
+| [E18](#e18-benchmark-companies-in-the-instruction-training-data) | Benchmark companies in the instruction training data | finding |
+| [E19](#e19-benchmark-prompts-in-bpe-tokens) | Benchmark prompts in BPE tokens | finding |
 
 ---
 
@@ -250,6 +254,86 @@ context 64 tokens; 1.85 M parameters with BPE tokens) and **small** (6 blocks, w
 
 ---
 
+## Phase 3.5: evaluation
+
+QuantMind Bench 0.1 is described in [docs/evaluation/](../evaluation/). Its scenarios use companies of the dev
+bucket only, and its keys are public, so these are development results, not held-out ones.
+
+### E16. QuantMind Bench 0.1: the saved checkpoints on 28 financial scenarios
+
+- **Question.** Can any saved checkpoint of the lab answer a financial question from data it is given? That
+  means the right figure, for the right period, citing the rows it used.
+- **Baseline.** Four shortcut solvers. Silence passes 0 of 28, always refusing 3, the first number in the rows
+  1, and the newest row 0.
+- **Design.**
+  - 28 scenarios in 14 categories, on SEC filings and BLS consumer prices.
+  - Each model generates 160 characters greedily after the prompt.
+  - The verifier checks answer, evidence, calculation and format.
+  - Second mode: multiple choice by mean log-probability per character. Every option list includes "cannot be
+    determined".
+- **Result.**
+  - All five checkpoints pass 0 of 28 (95% interval 0% to 12%), with a mean score of 0.000. Each writes one
+    identical text for all 28 scenarios.
+  - Multiple choice, against a chance rate of 28%:
+
+    | Checkpoint | Right, of 28 | Reading |
+    |---|---|---|
+    | char_bigram | 2 | below guessing |
+    | nano_gpt:best | 5 | compatible with guessing |
+    | nano_gpt:last | 2 | below guessing |
+    | nano_gpt_small:best | 3 | below guessing |
+    | nano_gpt_small:last | 3 | below guessing |
+
+  - An earlier option list put the refusal only where it was right, and the rates then reached 9 to 11 of 28.
+    It was fixed before these numbers were taken.
+- **Verdict.** Negative: no financial ability shown. The models read at most the last 64 characters of
+  prompts of 1,084 to 2,082 characters, and all 28 prompts end with the same 64 characters. The result
+  shows that these models cannot take the test; it says nothing about reasoning.
+- **Reproduce.** `research.llm_lab.bench report`. Details:
+  [PHASE_3_5_ROADMAP.md](../evaluation/PHASE_3_5_ROADMAP.md).
+
+### E17. Does the verifier catch planted errors?
+
+- **Question.** Does the verifier reject wrong answers and accept right answers written another way?
+- **Design.**
+  - **Damage that must fail, with a stated reason** (317 cases): 19 kinds applied to every reference output
+    they fit:
+    - wrong numbers, scale, sign and unit family;
+    - a swapped period, and future information;
+    - fabricated, missing, irrelevant, future and superseded evidence;
+    - broken calculations, wrong refusals, and no answer.
+  - **Harmless rewrites that must pass** (118 cases): 6 kinds.
+- **Result.** 435 of 435 judged correctly, all with the expected reason. During development it found one
+  hole: a tolerance of 0.5 on counts accepted 1.37 for the answer 1. Counts are now exact.
+- **Verdict.** Finding. The evaluation was shown to work before any model could use it.
+- **Reproduce.** `research.llm_lab.bench check`. Details:
+  [TESTING_STRATEGY.md](../evaluation/TESTING_STRATEGY.md).
+
+### E18. Benchmark companies in the instruction training data
+
+- **Question.** Can a company that the company split keeps out of training still appear in the training data?
+- **Result.** Yes.
+  - The instruction and reward-task datasets are split by a hash of the ticker. The company split uses a
+    hash of the SEC number.
+  - Of the 66 dev-bucket companies with statement figures, 11 have rows in those training files. Two of them
+    were in the first draft of the benchmark: AMAT with 119 rows, and SPGI with 8.
+  - 3 more companies have a ticker in that dataset's sealed test bucket.
+- **Verdict.** Finding, fixed. The benchmark excludes all 14 companies, and 7 scenarios were rebuilt. As in
+  E15, a split protects only along its own key.
+
+### E19. Benchmark prompts in BPE tokens
+
+- **Question.** How long a context does a model need to read a whole benchmark prompt?
+- **Result.** With the lab's 4,096-entry BPE tokenizer:
+  - prompts are 415 to 1,144 tokens long;
+  - the longest prompt with its answer is 1,163 tokens;
+  - the tokenizer reads these prompts at 1.97 bytes per token, because tables of figures, dates and row ids
+    split into short tokens.
+- **Verdict.** Finding. The 256-token context planned for Phase 4 holds less than a quarter of the longest
+  prompt. Either the context or the prompt format has to change before a model is scored in answer mode.
+
+---
+
 ## What has been built and counted
 
 These are inventory figures, not experiments. They are printed by `research.llm_lab.data.inventory`.
@@ -263,9 +347,11 @@ These are inventory figures, not experiments. They are printed by `research.llm_
 | Reward tasks | 4,731 training, 2,153 development, 2,409 sealed test |
 | Factor panel | 388,488 values over 131 month-end dates |
 | Knowledge graph | 1,793 nodes, 124,761 edges |
-| Automated tests | 429 |
+| Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1) |
+| Automated tests | 475 |
 
 ## Not yet run
 
 No experiment exists yet for: any forecast on real prices, any trading simulation, fine-tuning of a
-pretrained model, reinforcement learning, or a score on a sealed test split.
+pretrained model, reinforcement learning, a score on a sealed test split, or a score on a held-out
+benchmark.

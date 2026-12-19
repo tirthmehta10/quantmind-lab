@@ -12,8 +12,9 @@ open. This page is updated with every research milestone. Figures come from the
 - **No reinforcement learning has been run.** The reward tasks and the reward function are built; a policy
   has not been trained on them.
 - **No model of ours produces usable financial analysis.** The language models are small research models
-  scored by how well they predict the next token. Their generated text has not been evaluated for
-  correctness.
+  scored by how well they predict the next token. On QuantMind Bench 0.1, 28 financial questions answered
+  from given data, they pass none. They read only the last 64 characters of each prompt, which are the same
+  in every scenario. On multiple choice they are at or below guessing.
 - **No fine-tuned model exists**, and no pretrained model has been scored on our data yet.
 - **No test-set number exists.** The three sealed test splits have been opened 0 times. Every figure in
   this repository comes from development or validation data.
@@ -149,7 +150,27 @@ open. This page is updated with every research milestone. Figures come from the
   carries on.
 - Running it needs the deployer's own accounts and credentials.
 
-## 11. Unresolved research questions
+## 11. Limitations of the evaluation benchmark
+
+QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
+
+- **It is a development benchmark.** Its keys are public and its companies come from the dev bucket, so a
+  score on it is not a held-out result. A sealed version is planned.
+- **28 scenarios is a small sample.** 0 of 28 still allows a true pass rate of up to 12%. With two scenarios
+  per category, a rate per category means nothing.
+- **The keys share one specification.** The builder and the independent recomputation read the same
+  structured form of each question, so a mistake in that form would be repeated by both. Figures the
+  companies reported confirm 6 of the 28. Every key was read by hand, but not yet by a second reviewer.
+- **The verifier is tested on the mistakes we thought of.** It judges 435 of 435 planted answers
+  correctly. A kind of mistake nobody planted can still get past it.
+- **Text answers in one format only.** There is no code execution and no use of tools over several steps,
+  unlike agent benchmarks such as QF-Bench.
+- **The key vault is not a sandbox.** It stops mistakes in our own code, not a program that opens the key
+  file itself.
+- **One synthetic fixture.** No licensed price history is on disk, so the total-return scenario uses
+  invented prices.
+
+## 12. Unresolved research questions
 
 1. Does the nano GPT overtake the n-gram on 100 MB when it trains for half an hour or longer, or does it
    level off first?
@@ -168,3 +189,5 @@ open. This page is updated with every research milestone. Figures come from the
 10. Can a small fine-tuned model answer the instruction tasks better than its base model, and does
     reinforcement learning on verifiable rewards add anything beyond supervised fine-tuning?
 11. Which licensed price source permits model training at a cost this project can justify?
+12. How long a context, and how much supervised fine-tuning, does a small model need before it passes any
+    QuantMind Bench scenario, and does a sealed version of the benchmark agree with the public one?
