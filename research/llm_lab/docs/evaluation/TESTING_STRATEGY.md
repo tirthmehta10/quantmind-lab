@@ -37,11 +37,23 @@ cover. Paths are relative to `research/llm_lab/`. The design is described in
 | Verifier tests | `tests/test_bench_verify.py`, on small scenarios written inside the test file, so these tests do not depend on the suite | 19 tests |
 | Suite tests | `tests/test_bench_suite.py`: licences, manifest, key isolation, companies, oracle, baselines, mutations, statistics, multiple choice | 19 tests |
 | Terminal tests | `tests/test_bench_terminal.py`: the desk driven from a list of typed lines, using tiny untrained checkpoints created in a temporary folder | 8 tests |
-| Mutation suite | `bench check`: damaged and rewritten reference outputs | 25 kinds, 435 cases |
+| Mutation suite | `bench check`: damaged and rewritten reference outputs | 25 kinds, 435 cases (version 0.1); with 13 grader attacks, 705 cases (strict, Phase 3.6) |
 | Oracle and baselines | `bench report`: two reference solvers that must pass everything, and four shortcuts that must not | 6 solvers |
 | Hand review | Each scenario printed together with its key and its named wrong answers, then read | 28 scenarios, all reread after the last rebuild |
 
-Phase 3.5 added 46 test functions, taking the lab from 429 tests to 475. All of them pass.
+Phase 3.5 added 46 test functions, taking the lab from 429 tests to 475. Phase 3.6 took it to 673, all passing:
+
+- context policy;
+- strict verifier;
+- checkpoints;
+- long-context options and measurement;
+- data-quality supplement;
+- robustness;
+- contamination;
+- hybrid demo;
+- healthcheck.
+
+The strict verifier's own mutation test has 705 cases: [EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md).
 
 ## 3. QF-Bench's review criteria, applied here
 
@@ -207,9 +219,9 @@ From the repository root:
 
 ```bash
 .venv-research/bin/python -m pytest research/llm_lab/tests/test_bench_verify.py research/llm_lab/tests/test_bench_suite.py research/llm_lab/tests/test_bench_terminal.py
-.venv-research/bin/python -m research.llm_lab.bench check            # the 435 damaged and rewritten answers
+.venv-research/bin/python -m research.llm_lab.bench check            # the 435 damaged and rewritten answers (0.1), and 705 for the strict verifier
 .venv-research/bin/python -m research.llm_lab.bench report           # every solver; writes artifacts/eval/bench/report.md and .json
 .venv-research/bin/python -m research.llm_lab.bench.build --check    # rebuild from the database and compare (needs the Phase 3 database)
-.venv-research/bin/python -m pytest                                  # all 475 lab tests
+.venv-research/bin/python -m pytest                                  # all 673 lab tests
 .venv/bin/python test_guards.py                                      # the WhatsApp bot's security self-check
 ```

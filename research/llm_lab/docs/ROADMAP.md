@@ -28,6 +28,15 @@ Two rules govern the whole roadmap:
 - Financial answer evaluation: QuantMind Bench 0.1, 28 scenarios with independently recomputed keys, a verifier
   tested on 435 planted answers, and an interactive terminal (Phase 3.5;
   [status and next steps](evaluation/PHASE_3_5_ROADMAP.md))
+- Diagnosis and repair before training (Phase 3.6):
+  - prompts that do not fit a model's window are blocked, never cut;
+  - a strict verifier, tested on 705 cases;
+  - resumable checkpoints;
+  - long-context model options, with memory and speed measured up to 2,048 tokens;
+  - eight data-quality scenarios and 151 robustness variants;
+  - a contamination scan, a hybrid demo and a healthcheck.
+
+  [Phase 4 readiness](evaluation/PHASE_4_READINESS.md)
 
 ## In progress
 
@@ -43,7 +52,7 @@ Two rules govern the whole roadmap:
 |---|---|---|
 | Phase 4 | **Pretrained financial model benchmarking**: score one small open pretrained model on our validation text | Its bits per byte stand next to ours in the experiment register |
 | Next, Phase 3.5 follow-up | **Held-out financial benchmark**: the 14 QuantMind Bench categories rebuilt from validation companies and sealed | Built, sealed with an access log, and scored once per milestone |
-| Phase 4 | Context long enough for the benchmark | A model whose context holds the longest benchmark prompt with its answer (1,163 BPE tokens) is scored in answer mode, not only by multiple choice |
+| Phase 4 | Context long enough for the benchmark | A model whose context holds the longest benchmark prompt with its answer (1,163 BPE tokens; 1,272 with the strict policy's 128-token allowance) is scored in answer mode, not only by multiple choice. Phase 3.6 measured a 2,048-token window as affordable for the nano GPT ([readiness](evaluation/PHASE_4_READINESS.md)) |
 | Phase 4 | Pretraining target | The GPT beats the Kneser-Ney n-gram on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported for new and for repeated text separately |
 | Phase 3b, with prices | First walk-forward test of the forecasting baselines and of each single factor | Rank IC per factor with its interval across folds, positive or not |
 | Phase 4, with prices | **ARIMA forecasting**, then **LightGBM and XGBoost** on the factor panel | Trees beat the best single factor on identical folds |

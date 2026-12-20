@@ -44,7 +44,7 @@ as its successes. **Development is ongoing: more models and experiments will be 
 
 | Part | Where | What it is |
 |---|---|---|
-| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, a financial evaluation benchmark, evaluation tools and every recorded experiment. 475 automated tests. |
+| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, a financial evaluation benchmark, evaluation tools and every recorded experiment. 673 automated tests. |
 | **Market intelligence bot** | repository root; guide in [`docs/WHATSAPP_BOT.md`](docs/WHATSAPP_BOT.md) | A WhatsApp bot that posts three market updates on each US trading day and answers questions in one group. Today it works from live market-data tools and a hosted language model. It is where a locally trained model will be deployed once one has passed evaluation. |
 
 The two parts are isolated. The bot never imports the lab and never installs its machine-learning
@@ -72,6 +72,7 @@ result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 | Controlled dataset scaling experiments | `training/scaling_study.py`: 100 KB to 100 MB of text, two tokenizers, two model sizes, with follow-up runs |
 | Reproducible model evaluation | `eval/`: bits per byte, paired bootstrap intervals over companies, fixed seeds, every setting in `configs/` |
 | Financial answer benchmark (Phase 3.5) | `bench/`: QuantMind Bench 0.1, 28 scenarios on real SEC and BLS data (one labelled synthetic fixture). Keys are recomputed independently; the verifier scores answer, evidence, calculation and format, names each failure, and judges 435 of 435 planted answers correctly; an interactive terminal shows question, inputs, expected answer and verdicts; [learning guide](research/llm_lab/docs/evaluation/LEARNING_GUIDE.md) |
+| Diagnosis, repair and evaluation integrity (Phase 3.6) | `bench/context.py`: a prompt that does not fit a model's window is blocked before generation and counted, never silently cut; `bench/verify.py`: a strict verifier (0.2) that refuses grader attacks version 0.1 accepted, 705 of 705 on its own test; `training/checkpointing.py`: resumable checkpoints; `training/long_context.py`: memory and speed measured up to 2,048 tokens; `bench/robustness.py`, `bench/contamination.py`, `hybrid.py`, `healthcheck.py`; [root cause](research/llm_lab/docs/evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md), [Phase 4 readiness](research/llm_lab/docs/evaluation/PHASE_4_READINESS.md) |
 
 ### In progress
 
@@ -121,6 +122,10 @@ beat.
 | A price forecast that contains no information | 93% to 99% "accuracy" on price levels, 50% on direction | A price-level accuracy means nothing without a last-price baseline |
 | QuantMind Bench 0.1: our saved checkpoints on 28 financial scenarios | 0 of 28 passed (95% interval 0% to 12%); multiple choice at or below guessing (2 to 5 of 28, chance 28%) | **Negative.** No financial ability shown. The models read the last 64 characters of prompts of 1,084 to 2,082 characters, and those characters are the same in every scenario |
 | The benchmark's own check | Reference and independent recomputation pass 28 of 28; 435 of 435 planted wrong and rewritten answers judged correctly; shortcut solvers pass at most 3 of 28 | **Finding.** The evaluation works before any model can use it |
+| Why every checkpoint gave one answer (Phase 3.6) | All 28 prompts end with the same 64 characters; the 64-token models were given 1 distinct input for 28 questions | **Finding.** Silent truncation, not a model property. Prompts that do not fit are now blocked and reported as `context_overflow` |
+| Attacks on the verifier 0.1 (Phase 3.6) | A note to the grader passed 28 of 28; a wrong answer line before the right one 22 of 22; the strict verifier refuses all 298 attack cases and still passes 90 legitimate variants | **Finding.** The strict verifier is now the headline score and the future reward; 0.1 is kept so old results reproduce |
+| Training at a 2,048-token window on this laptop (Phase 3.6) | nano GPT: 1.2 GB after the forward pass, 38,815 tokens/s with fused attention and dropout 0; the 6.9 M model fits only with dropout 0 or gradient checkpointing | **Finding.** A window that holds every benchmark prompt is affordable; short runs, so sustained speed is still to be measured |
+| Revenue concept mapping (Phase 3.6) | "Largest tag wins" passes over the `Revenues` tag in 364 of 26,480 filing groups | **Finding.** A proposed rule for the next dataset version; the frozen datasets are unchanged |
 
 Every row, with its configuration, command and caveats, is in
 [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md). What these results do not show is in
@@ -262,12 +267,13 @@ cd quantmind-lab
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                    # 475 tests, under a minute
+.venv-research/bin/python -m pytest                                    # 673 tests, under a minute
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm   # Phase 1: bigram model, about 2 seconds
 .venv-research/bin/python -m research.llm_lab.demos.attention_demo     # self-attention, one matrix at a time
 .venv-research/bin/python -m research.llm_lab.training.train_gpt       # Phase 2: the GPT, about 40 seconds on an Apple GPU
 .venv-research/bin/python -m research.llm_lab.data.registry            # every data source and its licence decision
 .venv-research/bin/python -m research.llm_lab.bench                    # Phase 3.5: the benchmark's interactive terminal
+.venv-research/bin/python -m research.llm_lab.healthcheck              # Phase 3.6: PASS / FAIL / WARNING / BLOCKED per area
 ```
 
 The tests, the Phase 1 and 2 commands and the benchmark need no downloads. The Phase 3 datasets are built on your own

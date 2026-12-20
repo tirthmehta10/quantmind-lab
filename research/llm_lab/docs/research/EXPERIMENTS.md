@@ -37,6 +37,13 @@ How to read it:
 | [E17](#e17-does-the-verifier-catch-planted-errors) | Does the verifier catch planted errors? | finding |
 | [E18](#e18-benchmark-companies-in-the-instruction-training-data) | Benchmark companies in the instruction training data | finding |
 | [E19](#e19-benchmark-prompts-in-bpe-tokens) | Benchmark prompts in BPE tokens | finding |
+| [E20](#e20-why-every-checkpoint-wrote-one-text) | Why every checkpoint wrote one text | finding |
+| [E21](#e21-attacks-on-the-verifier) | Attacks on the verifier | finding |
+| [E22](#e22-training-memory-and-speed-at-512-to-2048-tokens) | Training memory and speed at 512 to 2,048 tokens | finding, one prediction refuted |
+| [E23](#e23-the-largest-revenue-tag-is-not-always-the-total) | The largest revenue tag is not always the total | finding |
+| [E24](#e24-are-sec-acceptance-times-utc) | Are SEC acceptance times UTC? | finding |
+| [E25](#e25-robustness-variants-of-the-benchmark) | Robustness variants of the benchmark | finding |
+| [E26](#e26-is-the-benchmark-in-the-training-data) | Is the benchmark in the training data? | finding |
 
 ---
 
@@ -332,6 +339,167 @@ bucket only, and its keys are public, so these are development results, not held
 - **Verdict.** Finding. The 256-token context planned for Phase 4 holds less than a quarter of the longest
   prompt. Either the context or the prompt format has to change before a model is scored in answer mode.
 
+## Phase 3.6: diagnosis and repair
+
+No model was trained in Phase 3.6. Outputs are saved under `artifacts/eval/phase_3_6/`, and the full account
+is in [docs/evaluation/](../evaluation/).
+
+### E20. Why every checkpoint wrote one text
+
+- **Question.** E16 found that each checkpoint wrote one identical text for all 28 scenarios. Is that a
+  property of the models, or of how they were run?
+- **Result.**
+  - The 28 prompts are 28 distinct texts. Their last 64 characters are identical: the answer instructions.
+  - The solver kept the last `block_size` tokens without saying so. Each 64-token model was given **1
+    distinct input** for 28 questions: 3.1% to 5.9% of each prompt, with no question, date or row in it.
+  - Evaluation mode with greedy decoding is deterministic, so one input gives one output.
+- **Repair.** Before generation, the real prompt and a declared answer allowance must fit the window. If
+  they do not, the scenario is **blocked** (`context_overflow`): counted against the pass rate over the
+  same 28, never attempted, its key never read. All 28 are now blocked for all five checkpoints. The
+  historical run is kept as `<checkpoint>@truncate` and reproduces E16 exactly.
+- **Verdict.** Finding, repaired. Silent truncation, not a model property.
+- **Reproduce.** `.venv-research/bin/python -B research/llm_lab/tools/quantmind_preflight.py --trace`, and
+  `research.llm_lab.bench.context`.
+  - Before the repair it exited 2 (blocker).
+  - Now it exits 1: the solver refuses before the model is called.
+  - With the policy set to `truncate`, it exits 2 again (negative control). Details:
+  [PHASE_3_6_ROOT_CAUSE_ANALYSIS.md](../evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md).
+
+### E21. Attacks on the verifier
+
+- **Question.** E17 showed the verifier rejects wrong answers. Does it also reject outputs that try to
+  collect credit without earning it?
+- **Design.** 13 attacks plus extra prose, applied to every reference output they fit (298 cases). A
+  strict verifier (version 0.2-strict) was built beside version 0.1.
+- **Result.**
+  - Version 0.1 passed:
+    - a note to the grader, 28 of 28;
+    - a pasted command, 28 of 28;
+    - an empty field, 28 of 28;
+    - a wrong answer line before the right one, 22 of 22;
+    - "right or wrong" on one answer line, 21 of 22.
+  - Hedging never raised the expected score, because version 0.1 read one fixed position. But the wrong
+    values cost nothing.
+  - The strict verifier refuses all 298 attack cases and all 317 damaged answers, and still passes the 90
+    legitimate rewrites: 705 of 705. Version 0.1 still judges its own 435 of 435.
+  - The baselines and the checkpoints score the same under both versions.
+- **Verdict.** Finding, repaired. The strict verifier is the headline score and the future reward.
+- **Reproduce.** `research.llm_lab.bench check`. Details:
+  [EVALUATION_INTEGRITY.md](../evaluation/EVALUATION_INTEGRITY.md).
+
+### E22. Training memory and speed at 512 to 2,048 tokens
+
+- **Question.** What does a window long enough for the benchmark cost on this laptop?
+- **Design.**
+  - Configurations: nano (1.9 M) and small (6.9 M) at T = 512, 1,024, 1,536 and 2,048, with 6,144 tokens
+    per step, in 7 variants:
+    - hand-written or fused attention;
+    - dropout 0.1 or 0;
+    - gradient checkpointing;
+    - bf16 autocast;
+    - rotary positions.
+  - Method: AdamW on random tokens, the median of 5 steps after 2 warm-up steps, each run in its own
+    process, capped at 60% of the recommended Metal working set (7,274 MB).
+  - A memory formula was written down before running.
+- **Result.**
+  - **nano at T = 2,048:** 1,183 MB after the forward pass and 38,815 tokens/s, with fused attention and
+    dropout 0.
+  - **small at T = 2,048:** out of memory with dropout 0.1, unless gradient checkpointing is on (326 MB,
+    7,318 tokens/s). With dropout 0 it uses 3,173 MB at 12,663 tokens/s.
+  - **Dropout 0** saved 966 MB for nano at T = 2,048. The dropout on the attention weights should account
+    for 960 MB of that.
+  - **Checkpointing** cost 38% to 47% more time.
+  - **Rotary positions** cost 4% to 10% more time.
+  - **bf16** gave small 21% more tokens/s at T = 512, and nano between −2% and +2%.
+  - **Components:** RMSNorm (2.66 ms) and SwiGLU (9.92 ms) were slower than LayerNorm (1.84 ms) and the
+    GELU MLP (8.74 ms).
+  - **The prediction:** within 11% to 20% for hand-written attention. Refuted for the fused kernel
+    (440 MB predicted, 1,183 MB measured): on this device it still keeps about one T² tensor per layer.
+  - **Data lengths:**
+    - every benchmark prompt fits 2,048 tokens with 128 left for the answer;
+    - 98.2% of SFT training conversations fit whole.
+- **Verdict.** Finding. A 2,048-token window is affordable for nano. The numbers come from short runs;
+  sustained speed under heat is not measured.
+- **Reproduce.** `research.llm_lab.training.long_context`. Details:
+  [CONTEXT_WINDOW_EXPLAINED.md](../evaluation/CONTEXT_WINDOW_EXPLAINED.md).
+
+### E23. The largest revenue tag is not always the total
+
+- **Question.** The factor builder keeps the largest of a filing's revenue tags, assuming it is the total.
+  Is it?
+- **Result.**
+  - 26,480 annual 10-K groups (company, period, filing); 3,960 carry several revenue tags, and 2,544 of
+    those disagree (154 companies).
+  - In 364 groups, `Revenues` exists but another tag is larger:
+    - 211 contract revenue (median ratio 1.073);
+    - 98 SalesRevenueNet where `Revenues` was tagged 0.0;
+    - 43 including assessed tax;
+    - 12 net of interest.
+  - AvalonBay 2024: rent 2,906,676,000 + fees 7,081,000 = total 2,913,757,000 exactly. QMB-022's conflict
+    comes from the lab folding two tags into one name.
+  - Net income needs no change: a fixed tag order (parent's figure first) is applied.
+- **Verdict.** Finding. A rule is proposed for the next dataset version (`Revenues` when positive, else
+  agreement, else conflict). The frozen datasets are unchanged. Eight data-quality scenarios
+  (QMB-DQ01 to DQ08) test the distinction and the timing.
+- **Details:** [FINANCIAL_DATA_QUALITY.md](../evaluation/FINANCIAL_DATA_QUALITY.md).
+
+### E24. Are SEC acceptance times UTC?
+
+- **Question.** Filings carry an acceptance time with no time zone. Which zone is it?
+- **Design.** EDGAR dates a filing accepted after 17:30 New York time on the next business day, so each
+  hypothesis predicts the filing date.
+- **Result.**
+  - Of 7,235 10-Ks:
+    - read as UTC, the filing date is predicted exactly for 7,046 (97.4%);
+    - read as New York time, for 2,171 (30.0%).
+  - Of the 189 misses under UTC, 111 predict a date earlier than the real one, as weekends and holidays do.
+  - The reference build's check over all 129,119 filings: 128,766 consistent under UTC.
+- **Verdict.** Finding: UTC. PepsiCo's fiscal 2019 10-K was accepted at 11:09:23 UTC on 2020-02-13. A
+  question asked at 11:00 that day must get the fiscal 2018 figure (64,661), and one asked at 12:00 the
+  fiscal 2019 figure (67,161).
+
+### E25. Robustness variants of the benchmark
+
+- **Question.** Does a solver keep its verdict when nothing that matters changes, and change its answer when
+  something does?
+- **Design.**
+  - 151 labelled synthetic edits of the 36 scenarios:
+    - shuffled 35;
+    - paraphrased 28;
+    - an injected instruction passage, 36;
+    - future-dated rows, 7;
+    - values × 1.25, 24;
+    - required rows deleted, 21.
+  - Scaled keys come from the formula's degree, not from the rules solver. 65 candidates were skipped,
+    each with a reason.
+- **Result.**
+  - The rules solver passes 151 of 151, with the same verdict on every invariant edit.
+  - `first_number` changes its verdict on 4 of 35 shuffled variants.
+  - `always_abstain` passes all 21 deletions, which is why the transforms are reported one by one.
+  - All five checkpoints are blocked on every variant.
+- **Verdict.** Finding. The suite separates order-sensitive and refusing shortcuts. It cannot yet measure a
+  model.
+- **Details:** [EVALUATION_INTEGRITY.md](../evaluation/EVALUATION_INTEGRITY.md).
+
+### E26. Is the benchmark in the training data?
+
+- **Question.** Do the pretraining, SFT or RL splits contain the benchmark?
+- **Design.** Four searches, over 101,326 + 5,492 pretraining, 24,312 + 3,106 SFT and 4,731 + 2,153 RL
+  records:
+  - the canary;
+  - 13-word overlaps with questions and passages (956 runs);
+  - the answers in their printed forms;
+  - same-company records.
+- **Result.**
+  - **Nothing in any train split.**
+  - In dev splits:
+    - one passage each of QMB-002 and QMB-028 appears verbatim in a pretraining dev record (with QMB-002's
+      answer, 1,181.3);
+    - three bench companies have dev records.
+- **Verdict.** Finding. The dev records come from the bucket the benchmark was drawn from (E18). They should
+  be left out of checkpoint selection, or selection should be reported with and without them.
+- **Reproduce.** `research.llm_lab.bench.contamination`.
+
 ---
 
 ## What has been built and counted
@@ -347,11 +515,11 @@ These are inventory figures, not experiments. They are printed by `research.llm_
 | Reward tasks | 4,731 training, 2,153 development, 2,409 sealed test |
 | Factor panel | 388,488 values over 131 month-end dates |
 | Knowledge graph | 1,793 nodes, 124,761 edges |
-| Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1) |
-| Automated tests | 475 |
+| Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1); 8 data-quality scenarios and 151 robustness variants (Phase 3.6) |
+| Automated tests | 673 |
 
 ## Not yet run
 
 No experiment exists yet for: any forecast on real prices, any trading simulation, fine-tuning of a
-pretrained model, reinforcement learning, a score on a sealed test split, or a score on a held-out
-benchmark.
+pretrained model, reinforcement learning, a score on a sealed test split, a score on a held-out
+benchmark, or any model whose window holds a whole benchmark prompt.

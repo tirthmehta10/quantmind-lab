@@ -18,11 +18,18 @@ Eight things can be done, by number or by name:
     7  why [NAME] [ID]     why an answer failed: what was read, which check, which reason
     8  report              run everything and write the full report (Markdown and JSON)
 
-and three more:
+and four more:
 
     try                    type your own answer to the open scenario and have it scored
     choice NAME [NAME]     multiple choice for models: the right answer among the named wrong ones
     check                  the verifier's own test: hundreds of deliberately damaged or rewritten answers
+    context NAME [ID]      what a model can see of a prompt: window, tokens, what is cut, the decoded input
+
+MODELS AND THEIR CONTEXT (bench/context.py). A checkpoint runs under the strict
+policy: a prompt that does not fit its window with room for the answer is
+blocked before generation and shown as BLOCKED (context_overflow). The
+historical Phase 3.5 behaviour, which cut the prompt to its last window, is
+offered as `NAME@truncate` so its results can be reproduced.
 
 WHO SEES WHAT. `show` prints, between two rules, exactly the text a solver is
 given; the category, the title and the note around it are for the reader
@@ -41,10 +48,10 @@ from __future__ import annotations
 import sys
 from typing import Callable
 
-from research.llm_lab.bench import mutations, runner, schema, solvers
+from research.llm_lab.bench import context, mutations, runner, schema, solvers
 from research.llm_lab.bench.schema import Scenario, Vault
 from research.llm_lab.bench.units import UNITS, format_value
-from research.llm_lab.bench.verify import CODES, Verdict, verify
+from research.llm_lab.bench.verify import CODES, STRICT_VERSION, Verdict, verify, verify_strict
 
 MENU = """\
   1  list [category]     choose a scenario, then: open QMB-023
@@ -58,6 +65,7 @@ MENU = """\
      try                 answer the open scenario yourself
      choice NAME [NAME]  multiple choice for models
      check               test the verifier with damaged answers
+     context NAME [ID]   what a model can see of a prompt
      help, quit"""
 NUMBERS = {"1": "list", "2": "show", "3": "key", "4": "run", "5": "compare", "6": "scores", "7": "why", "8": "report"}
 
@@ -73,6 +81,7 @@ class Desk:
         self.runs: dict[str, runner.Run] = {}
         self.choice_runs: dict[str, runner.Run] = {}
         self.table: dict | None = None
+        self.strict_table: dict | None = None
         self.last: str | None = None
 
     # ------------------------------------------------------------ helpers
@@ -104,12 +113,18 @@ class Desk:
         return self.runs[name]
 
     def models(self) -> list[str]:
-        return [n for n in self.factories if ":" in n]
+        """Checkpoints under the strict policy."""
+        return [n for n in self.factories if ":" in n and "@" not in n]
+
+    def historical(self) -> list[str]:
+        """Checkpoints under the historical truncating policy (`NAME@truncate`)."""
+        return [n for n in self.factories if n.endswith("@truncate")]
 
     def verdict_lines(self, verdict: Verdict, output: str) -> list[str]:
         mark = lambda x: "-" if x is None else f"{x:g}"
+        names = [n for n in ("syntax", "answer", "citation", "evidence", "calculation", "format") if n in verdict.checks]
         lines = [f"  {verdict.scenario_id}  {'PASS' if verdict.passed else 'FAIL'}  score {verdict.score:.3f}",
-                 "    checks   " + "   ".join(f"{name} {mark(verdict.checks[name])}" for name in ("answer", "evidence", "calculation", "format")),
+                 "    checks   " + "   ".join(f"{name} {mark(verdict.checks[name])}" for name in names),
                  "    output   " + (output.strip().replace("\n", "\n             ") or "(nothing)")]
         read = verdict.parsed.get("read", {})
         if "base" in read:
@@ -174,8 +189,10 @@ class Desk:
     def do_solvers(self, args: list[str]) -> None:
         self.write("  reference        oracle     the stored reference outputs (tests the verifier)")
         for name in self.factories:
-            if ":" in name:
-                self.write(f"  {name:16} model      a saved checkpoint of this lab")
+            if name.endswith("@truncate"):
+                self.write(f"  {name:16} model      the same checkpoint, historical policy: the prompt is cut to the last window")
+            elif ":" in name:
+                self.write(f"  {name:16} model      a saved checkpoint of this lab (strict: a prompt that does not fit is blocked)")
             else:
                 s = self.solver(name)
                 self.write(f"  {name:16} {s.kind:10} {s.about}")
@@ -191,19 +208,28 @@ class Desk:
                 output = self.vault.get(scenario.id, "oracle").reference_output
             else:
                 solver = self.solver(name)
-                with self.vault.sealed():
-                    output = solver.solve(scenario)
-            for line in self.verdict_lines(verify(output, scenario, self.vault.get(scenario.id, "score")), output):
-                self.write(line)
+                try:
+                    with self.vault.sealed():
+                        output = solver.solve(scenario)
+                except context.ContextOverflow as error:
+                    self.write(f"  {scenario.id}  BLOCKED  {error}")
+                    self.write(f"    the model was not called; `context {name}` shows what fits")
+                    return
+            self.judge(output, scenario)
             return
         result = self.run_all(name)
         s = runner.summarize(result, self.scenarios)
         self.write(f"  {name} ({result.kind}): {result.about}")
-        self.write(f"  passed {s['passed']} of {s['n']}  ({100 * s['rate']:.0f}%, 95% interval {100 * s['interval'][0]:.0f}% to {100 * s['interval'][1]:.0f}%)"
+        self.write(f"  passed {s['strict_passed']} of {s['n']} under the strict verifier {STRICT_VERSION}  ({100 * s['strict_rate']:.0f}%, 95% interval "
+                   f"{100 * s['strict_interval'][0]:.0f}% to {100 * s['strict_interval'][1]:.0f}%);  version 0.1: passed {s['passed']} of {s['n']}"
                    f"   mean score {s['mean_score']:.3f}   {result.seconds:.2f} s")
+        if s["policy"]:
+            self.write(f"  policy {s['policy']}: attempted {s['attempted']}, blocked {s['blocked']}, failed {s['failed']}, passed {s['passed']} "
+                       f"(of {s['n']});  question seen in {s['question_visible']} of {s['n']};  {s['distinct_inputs']} different input(s), "
+                       f"{s['distinct_outputs']} different output(s)")
         self.write("  checks met: " + ", ".join(f"{name_} {a} of {b}" for name_, (a, b) in s["checks"].items()))
-        if s["codes"]:
-            self.write("  reasons: " + ", ".join(f"{code} x{n}" for code, n in list(s["codes"].items())[:8]))
+        if s["strict_codes"]:
+            self.write("  reasons: " + ", ".join(f"{code} x{n}" for code, n in list(s["strict_codes"].items())[:8]))
         self.write(f"  details: scores {name}   |   why {name} QMB-001")
 
     def do_compare(self, args: list[str]) -> None:
@@ -232,10 +258,13 @@ class Desk:
         mark = lambda x: "-" if x is None else f"{x:g}"
         self.write(f"  {name}: answer / evidence / calculation / format, then the reasons")
         for s in self.scenarios:
-            v = result.verdicts[s.id]
+            v = (result.strict or result.verdicts)[s.id]
+            old = result.verdicts[s.id]
             checks = " ".join(mark(v.checks[c]) for c in ("answer", "evidence", "calculation", "format"))
-            self.write(f"  {s.id}  {'PASS' if v.passed else 'FAIL'}  {v.score:.3f}  [{checks}]  {', '.join(dict.fromkeys(v.codes()))}")
-        self.write(f"  passed {result.passed()} of {len(self.scenarios)}")
+            note = f"   (0.1: {'PASS' if old.passed else 'FAIL'})" if old.passed != v.passed else ""
+            self.write(f"  {s.id}  {'PASS' if v.passed else 'FAIL'}  {v.score:.3f}  [{checks}]  {', '.join(dict.fromkeys(v.codes()))}{note}")
+        self.write(f"  passed {result.strict_passed() if result.strict else result.passed()} of {len(self.scenarios)} (strict); "
+                   f"{result.passed()} under version 0.1")
 
     def do_why(self, args: list[str]) -> None:
         names = [a for a in args if a in self.factories or a == "reference"]
@@ -246,10 +275,13 @@ class Desk:
         scenario = self.find(ids[0]) if ids else self.need_open()
         result = self.run_all(name)
         self.write(f"  {name} on {scenario.id}: {scenario.title}")
-        for line in self.verdict_lines(result.verdicts[scenario.id], result.outputs[scenario.id]):
+        verdict = (result.strict or result.verdicts)[scenario.id]
+        for line in self.verdict_lines(verdict, result.outputs[scenario.id]):
             self.write(line)
-        if result.verdicts[scenario.id].passed:
+        if verdict.passed:
             self.write("    every check that applies was met")
+        if result.verdicts[scenario.id].passed != verdict.passed:
+            self.write(f"    version 0.1 says {'PASS' if result.verdicts[scenario.id].passed else 'FAIL'}: see EVALUATION_INTEGRITY.md")
 
     def do_try(self, args: list[str]) -> None:
         scenario = self.need_open()
@@ -260,9 +292,17 @@ class Desk:
             if not line.strip():
                 break
             lines.append(line)
-        output = "\n".join(lines)
-        for line in self.verdict_lines(verify(output, scenario, self.vault.get(scenario.id, "score")), output):
+        self.judge("\n".join(lines), scenario)
+
+    def judge(self, output: str, scenario: Scenario) -> None:
+        """The strict verdict in full, then one line for version 0.1 (kept to reproduce earlier results)."""
+        key = self.vault.get(scenario.id, "score")
+        strict, old = verify_strict(output, scenario, key), verify(output, scenario, key)
+        self.write(f"  strict verifier {STRICT_VERSION}:")
+        for line in self.verdict_lines(strict, output):
             self.write(line)
+        same = " (the same)" if old.passed == strict.passed else "  <- differs from strict"
+        self.write(f"  version 0.1 (historical): {'PASS' if old.passed else 'FAIL'}  score {old.score:.3f}{same}")
 
     def do_choice(self, args: list[str]) -> None:
         names = args or self.models()
@@ -288,20 +328,59 @@ class Desk:
         self.write(f"  {self.table['correct']} of {self.table['cases']} verdicts right; {len(self.table['misses'])} wrong")
         for miss in self.table["misses"]:
             self.write(f"    WRONG: {miss['mutation']} on {miss['scenario']}: passed={miss['passed']} {miss['codes']}")
+        self.strict_table = self.strict_table or mutations.run_mutations(self.scenarios, self.vault, strict=True)
+        t = self.strict_table
+        self.write(f"  strict verifier {STRICT_VERSION}: the same damage, and attacks on the grader (0.1 passed = accepted by version 0.1)")
+        for name, row in t["rows"].items():
+            if name in mutations.ATTACKS or name == "extra_text":
+                self.write(f"  {name:26} {row['expect']:5} {row['cases']:5} {row['correct']:5} {row['coded']:13}   0.1 passed {row['v0_1_passed']}")
+        self.write(f"  strict: {t['correct']} of {t['cases']} verdicts right; {len(t['misses'])} wrong")
+        for miss in t["misses"]:
+            self.write(f"    WRONG (strict): {miss['mutation']} on {miss['scenario']}: passed={miss['passed']} {miss['codes']}")
+
+    def do_context(self, args: list[str]) -> None:
+        names = [a for a in args if a in self.factories]
+        ids = [a for a in args if a not in names]
+        if not names:
+            names = (self.models() or [""])[:1]
+        if not names[0]:
+            raise ValueError("no saved checkpoint found under artifacts/checkpoints")
+        scenario = self.find(ids[0]) if ids else self.need_open()
+        solver = self.solver(names[0])
+        if solver.inspect is None:
+            raise ValueError(f"{names[0]} is not a model: it reads the scenario as data, not through a window")
+        a = solver.inspect(scenario)
+        self.write(f"  {names[0]} on {scenario.id} ({a.policy} policy): {a.characters:,} characters -> {a.tokens:,} tokens; window {a.capacity:,}, "
+                   f"{a.reserve:,} kept for the answer")
+        self.write(f"    fits          {'yes' if a.fits else 'no'}  ({a.tokens:,} + {a.reserve:,} {'<=' if a.fits else '>'} {a.capacity:,})")
+        self.write(f"    given         {a.visible:,} tokens ({100 * a.retained:.1f}% of the prompt){'  BLOCKED: the model is not called' if a.status == 'context_overflow' else ''}")
+        self.write(f"    question      {'visible' if a.question_visible else 'NOT visible'}"
+                   + ("" if a.as_of_visible is None else f";  as-of day {'visible' if a.as_of_visible else 'NOT visible'}"))
+        self.write(f"    evidence      {a.rows_visible} of {a.rows_total} rows, {a.passages_visible} of {a.passages_total} passages;  "
+                   f"answer format {'visible' if a.contract_visible else 'NOT visible'};  unknown characters {a.unknown}")
+        if a.status != "context_overflow":
+            self.write("    the model reads, decoded (unknown characters shown as ?):")
+            self.write("      | " + solver.shown(scenario).replace("\n", "\n      | "))
 
     def do_report(self, args: list[str]) -> None:
-        names = ["reference", *[n for n in self.factories if ":" not in n], *self.models()]
-        self.write(f"  running {len(names)} solvers on {len(self.scenarios)} scenarios, multiple choice for {len(self.models())} model(s), and the verifier's own test ...")
+        names = ["reference", *[n for n in self.factories if ":" not in n], *self.models(), *self.historical()]
+        models = [*self.models(), *self.historical()]
+        self.write(f"  running {len(names)} solvers on {len(self.scenarios)} scenarios, multiple choice for {len(models)} model run(s), and the verifier's own test ...")
         runs = [self.run_all(n) for n in names]
-        for name in self.models():
+        for name in models:
             if name not in self.choice_runs:
                 self.choice_runs[name] = runner.run_choice(self.solver(name), self.scenarios, self.vault)
         self.table = self.table or mutations.run_mutations(self.scenarios, self.vault)
-        md, js = runner.save_report(runs, self.scenarios, self.vault, self.table, [self.choice_runs[n] for n in self.models()], self.reports)
+        self.strict_table = self.strict_table or mutations.run_mutations(self.scenarios, self.vault, strict=True)
+        md, js = runner.save_report(runs, self.scenarios, self.vault, self.table, [self.choice_runs[n] for n in models], self.reports,
+                                    self.strict_table)
         for r in runs:
             s = runner.summarize(r, self.scenarios)
-            self.write(f"  {r.solver:20} {r.kind:9} passed {s['passed']:2} of {s['n']}   mean score {s['mean_score']:.3f}")
+            blocked = f"   blocked {s['blocked']}" if s["policy"] else ""
+            self.write(f"  {r.solver:26} {r.kind:9} passed {s['strict_passed']:2} of {s['n']} strict, {s['passed']:2} under 0.1   "
+                       f"mean score {s['mean_score']:.3f}{blocked}")
         self.write(f"  verifier's own test: {self.table['correct']} of {self.table['cases']} right")
+        self.write(f"  strict verifier's own test: {self.strict_table['correct']} of {self.strict_table['cases']} right")
         self.write(f"  report: {md}")
         self.write(f"  data:   {js}")
 
@@ -344,7 +423,7 @@ class Desk:
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     scenarios, vault = schema.load_suite()
-    desk = Desk(scenarios, vault, solvers.available())
+    desk = Desk(scenarios, vault, solvers.available(historical=True))
     if argv:
         desk.execute(" ".join(argv))
         return 0

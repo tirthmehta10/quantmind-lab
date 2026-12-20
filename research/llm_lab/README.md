@@ -18,6 +18,7 @@ ourselves, with Claude as an optional fallback instead of the main engine.
 | 2 | Self-attention, multi-head attention, transformer block, QuantMind Nano GPT | **Done**: GPT built from scratch and tested (816,705 params). Fair 5-seed result: val 2.42 ± 0.01, slightly better than the bigram network (2.47), not distinguishable from a count bigram (2.44), well behind a count 3-gram (2.18). Trained to step 2,000 it recites 46 of the 48 training sentences (val 5.04) |
 | 3 | Financial data platform: licence gate, point-in-time tables, BPE tokenizer, four datasets, knowledge graph, daily ingestion, scaling study | **Done, except prices**: 4.08 GB collected from 9 approved sources; 129,124 filings, 123,432 events and 2.23 M statement figures for 664 index companies; four datasets built, three sealed test splits opened 0 times. Scaling study, in bits per byte on unseen companies: the Kneser-Ney n-gram wins on 100 KB and 1 MB; on 10 MB the BPE GPT wins (1.055 against 1.162 after 24,000 steps); on 100 MB, with the same eleven minutes of training, the n-gram is ahead again (0.954 against 1.001, paired interval +0.026 to +0.071), while the GPT stays ahead on the 42% of validation text that does not repeat the training set. No licensed price source yet, so no return labels |
 | 3.5 | Evaluation before training: QuantMind Bench, a verifier with named reasons, an interactive terminal | **Done**: 28 financial scenarios on real SEC and BLS data (one synthetic fixture and one synthetic edit, both labelled), keys checked by an independent recomputation; the verifier judges 435 of 435 planted wrong and rewritten answers correctly. The saved checkpoints pass 0 of 28 (they read 64 characters of 1,084 to 2,082-character prompts) and are at or below guessing on multiple choice: no financial ability shown |
+| 3.6 | Diagnosis and repair before training: why every model gave one answer, a strict context policy, checkpoint persistence, long-context options, a strict verifier, data-quality checks | **Done**: the 28 prompts share one 64-character ending, so the 64-token models were given one identical input (silent truncation); a prompt that does not fit is now blocked before generation and counted, never cut. The verifier 0.1 accepted a note to the grader in 28 of 28 cases and a wrong answer line before the right one in 22 of 22; the strict verifier refuses all 298 such attacks and still passes 90 legitimate variants (705 of 705). Measured on this laptop: all bench prompts fit 2,048 BPE tokens with room for the answer, and a nano GPT training step at T = 2,048 (fused attention, dropout 0) holds 1.2 GB and runs at 38,815 tokens/s in short runs. 151 robustness variants, a contamination scan (nothing in any train split), a research-only hybrid demo and a healthcheck. No model was trained |
 | 4 | Pretraining a small GPT; Hugging Face model loading | Planned |
 | 5 | Supervised fine-tuning, LoRA / QLoRA (MLX) | Planned |
 | 6 | Reward engineering, GRPO experiments | Planned |
@@ -37,7 +38,7 @@ From the repository root:
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                      # all lab tests (475, under a minute)
+.venv-research/bin/python -m pytest                                      # all lab tests (673, under a minute)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm     # train (~2 s)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm --device mps --no-save
 ```
@@ -46,6 +47,7 @@ Learning material: [Phase 1: tokenizer and bigram](docs/01_tokenizer_and_bigram.
 [Phase 2: attention and GPT](docs/02_attention_and_gpt.md),
 [Phase 3: the financial data platform](docs/03_financial_data_platform.md),
 [Phase 3.5: evaluating financial answers](docs/evaluation/LEARNING_GUIDE.md),
+[Phase 3.6: diagnosis and repair](docs/evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md),
 [guide: the financial knowledge graph](docs/guides/financial_knowledge_graph.md).
 Research notes: [analysis of two papers](docs/research/PAPER_ANALYSIS.md),
 [references](docs/research/REFERENCES.md),
@@ -96,7 +98,7 @@ database; the saved checkpoints join as solvers when they exist on disk:
 ```bash
 .venv-research/bin/python -m research.llm_lab.bench                     # the interactive desk: choose, show, key, run, compare, why
 .venv-research/bin/python -m research.llm_lab.bench open QMB-023        # one scenario: the question and its input rows
-.venv-research/bin/python -m research.llm_lab.bench check               # the verifier's own test: 435 planted answers
+.venv-research/bin/python -m research.llm_lab.bench check               # the verifiers' own tests: 435 (0.1) and 705 (strict)
 .venv-research/bin/python -m research.llm_lab.bench report              # every solver; writes artifacts/eval/bench/report.md
 .venv-research/bin/python -m research.llm_lab.bench.build --check       # rebuild from the database and compare (needs Phase 3 data)
 ```
@@ -310,6 +312,29 @@ itself is tested on 435 planted answers. The saved checkpoints pass nothing,
 because they cannot read the prompt. The first model that can will need a context of
 at least 1,163 BPE tokens. Details:
 [docs/evaluation/PHASE_3_5_ROADMAP.md](docs/evaluation/PHASE_3_5_ROADMAP.md).
+
+**Phase 3.6 (done): diagnosis and repair before training.**
+
+- **Why every model gave one answer.** All 28 prompts end with the same 64-character answer instructions,
+  and the solver silently kept the last 64 tokens. Prompts that do not fit are now blocked before
+  generation and reported as `context_overflow`; the old behaviour survives as `@truncate`, for
+  reproduction.
+- **Grader attacks.** Version 0.1 of the verifier accepted notes to the grader, prose and repeated fields.
+  The strict verifier 0.2 refuses them and is the headline score; 0.1 is kept beside it.
+- **Long context, measured.** Context length, memory and speed were measured up to 2,048 tokens.
+- **Model options**, all off by default: fused attention, rotary positions, weight tying, gradient
+  checkpointing, gradient accumulation.
+- **Data quality.** The revenue mapping, AvalonBay and PepsiCo were checked against the SEC files.
+- **New tools:** robustness variants, a contamination scan, a hybrid demo and a healthcheck.
+
+Documents:
+
+- [root cause](docs/evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md)
+- [repairs](docs/evaluation/MODEL_REPAIR_GUIDE.md)
+- [context window](docs/evaluation/CONTEXT_WINDOW_EXPLAINED.md)
+- [data quality](docs/evaluation/FINANCIAL_DATA_QUALITY.md)
+- [evaluation integrity](docs/evaluation/EVALUATION_INTEGRITY.md)
+- [Phase 4 readiness](docs/evaluation/PHASE_4_READINESS.md)
 
 **Phase 3b: prices.** Blocked on a decision about the price source (see
 [the roadmap](docs/research/ARCHITECTURE_AND_ROADMAP.md), section 9). With

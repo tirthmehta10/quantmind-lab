@@ -24,10 +24,17 @@ Four kinds, kept apart because their scores mean different things.
 
   model      the saved checkpoints of this lab, greedy decoding (no sampling,
              so a run is repeatable). They are character models trained on
-             about 3 KB of text; the GPTs read the last 64 characters of a
-             prompt and the bigram model the last one. They cannot read a
-             question that is longer than their window, and nothing in this
-             file pretends otherwise.
+             about 3 KB of text with a window of 64 characters (the bigram
+             model: one). Two context policies (bench/context.py):
+               strict    the default. The prompt and the answer allowance
+                         must fit the window; otherwise the scenario is
+                         blocked BEFORE generation (ContextOverflow) and
+                         recorded as context_overflow. Nothing is cut.
+               truncate  the historical Phase 3.5 behaviour, kept so its
+                         results stay reproducible: the model gets the last
+                         `window` tokens and the rest is cut. Runs under it
+                         are named `<checkpoint>@truncate` and their audit
+                         records what was cut.
 
   oracle     `reference`: returns the key's own reference output. The runner
              fetches it before sealing the vault. Anything but 100% means
@@ -64,6 +71,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from research.llm_lab.bench import context
 from research.llm_lab.bench.schema import Scenario, after, render_prompt
 from research.llm_lab.bench.units import UNITS, format_value
 from research.llm_lab.bench.verify import ABSTAIN, CONFLICT
@@ -77,6 +85,9 @@ class Solver:
     about: str
     solve: Callable[[Scenario], str]
     choose: Callable[[Scenario, list[str]], list[float]] | None = None    # a score per option, higher is better
+    policy: str | None = None                   # models only: strict | truncate (bench/context.py)
+    inspect: Callable[[Scenario], "context.Audit"] | None = None          # models only: what the model would see
+    shown: Callable[[Scenario], str | None] | None = None                 # models only: its input decoded to text (None: blocked)
 
 
 # ----------------------------------------------------------------- rules
@@ -293,52 +304,83 @@ def load_model(weights: Path, tokenizer_path: Path):
     return load_bigram(weights), tokenizer, 1                    # a bigram model reads one character
 
 
-def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int = 160) -> Solver:
+def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int = 160, policy: str = "strict") -> Solver:
     """
     A checkpoint as a solver. The prompt is the rendered scenario; the model
     continues it greedily (always the most probable next character, so a run
     is repeatable) and only what the model itself wrote is scored: nothing is
-    put in its mouth, not even the word "Answer:". Only the last `context`
-    characters of the prompt can influence what it writes.
+    put in its mouth, not even the word "Answer:".
+
+    policy "strict": the prompt plus `new_chars` must fit the window, or
+    ContextOverflow is raised before the model is called. policy "truncate"
+    (historical): only the last `window` characters of the prompt can
+    influence what it writes, and the rest is cut.
     """
     import torch
     import torch.nn.functional as F
-    model, tokenizer, context = load_model(weights, tokenizer_path)
+    if policy not in context.POLICIES:
+        raise ValueError(f"policy must be one of {context.POLICIES}")
+    model, tokenizer, window = load_model(weights, tokenizer_path)
     parameters = sum(p.numel() for p in model.parameters())
+
+    def inspect(view: Scenario) -> context.Audit:
+        return context.audit(view, tokenizer, window, new_chars, policy)[0]
+
+    def shown(view: Scenario) -> str | None:
+        ids = context.audit(view, tokenizer, window, new_chars, policy)[1]
+        return None if ids is None else tokenizer.decode(ids)
 
     @torch.no_grad()
     def solve(view: Scenario) -> str:
-        ids = tokenizer.encode(render_prompt(view) + "\n\n")
+        if policy == "strict":
+            ids = context.require_fit(view, tokenizer, window, new_chars)          # raises before any generation
+        else:
+            ids = tokenizer.encode(render_prompt(view) + "\n\n")
         start = len(ids)
         for _ in range(new_chars):
-            logits, _ = model(torch.tensor([ids[-context:]]))                     # (1, t, V), t <= context
+            logits, _ = model(torch.tensor([ids[-window:]]))                      # (1, t, V), t <= window
             ids.append(int(logits[0, -1].argmax()))                                # the most probable next character
         return tokenizer.decode(ids[start:])
 
     @torch.no_grad()
     def choose(view: Scenario, options: list[str]) -> list[float]:
-        """Mean log-probability per character of each option, read after the prompt. (B=1, T<=context, V)"""
+        """Mean log-probability per character of each option, read after the prompt. (B=1, T<=window, V)"""
         prompt_ids = tokenizer.encode(render_prompt(view) + "\n\nAnswer: ")
+        if policy == "strict":                                                     # the longest option must fit after the whole prompt
+            longest = max(len(tokenizer.encode(option)) for option in options)
+            context.require_fit(view, tokenizer, window + 1, longest, suffix="\n\nAnswer: ")
         scores = []
         for option in options:
             ids = prompt_ids + tokenizer.encode(option)
-            m = min(len(tokenizer.encode(option)), context)
-            window = torch.tensor([ids[-(context + 1):]])                        # (1, <= context + 1)
-            logits, _ = model(window[:, :-1])                                      # (1, t, V)
+            m = min(len(tokenizer.encode(option)), window)
+            frame = torch.tensor([ids[-(window + 1):]])                            # (1, <= window + 1)
+            logits, _ = model(frame[:, :-1])                                       # (1, t, V)
             logp = F.log_softmax(logits[0], dim=-1)                                # (t, V)
-            targets = window[0, 1:]                                                # (t,)
+            targets = frame[0, 1:]                                                 # (t,)
             per_char = logp[torch.arange(len(targets)), targets]                   # (t,)
             scores.append(float(per_char[-m:].mean()))
         return scores
 
-    about = f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, reads the last {context} character(s), greedy"
-    return Solver(name, "model", about, solve, choose)
+    if policy == "truncate":
+        about = f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, reads the last {window} character(s), greedy"
+    else:
+        about = (f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, window {window} character(s) with {new_chars} kept for "
+                 f"the answer, greedy; strict: a prompt that does not fit is blocked, never cut")
+    return Solver(name, "model", about, solve, choose, policy, inspect, shown)
 
 
-def available(artifacts_dir: str | Path | None = None) -> dict[str, Callable[[], Solver]]:
-    """Every solver that can run here, by name. Models are loaded only when asked for."""
+def available(artifacts_dir: str | Path | None = None, policy: str = "strict", historical: bool = False) -> dict[str, Callable[[], Solver]]:
+    """
+    Every solver that can run here, by name. Models are loaded only when asked
+    for, under `policy`; with historical=True each checkpoint is also offered
+    as `<name>@truncate`, the Phase 3.5 behaviour, for reproducing old results.
+    """
     found: dict[str, Callable[[], Solver]] = {RULES.name: lambda: RULES}
     found.update({s.name: (lambda s=s: s) for s in BASELINES})
     for name, (weights, tokenizer) in checkpoint_paths(artifacts_dir).items():
-        found[name] = lambda name=name, weights=weights, tokenizer=tokenizer: model_solver(name, weights, tokenizer)
+        found[name] = lambda name=name, weights=weights, tokenizer=tokenizer: model_solver(name, weights, tokenizer, policy=policy)
+    if historical:
+        for name, (weights, tokenizer) in checkpoint_paths(artifacts_dir).items():
+            found[f"{name}@truncate"] = (lambda name=name, weights=weights, tokenizer=tokenizer:
+                                         model_solver(f"{name}@truncate", weights, tokenizer, policy="truncate"))
     return found

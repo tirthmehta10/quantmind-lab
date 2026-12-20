@@ -133,6 +133,51 @@ def training_step(
     return loss.item(), grad_norm, logits
 
 
+def accumulated_step(
+    model: torch.nn.Module,
+    optimizer: torch.optim.Optimizer,
+    x: torch.Tensor,
+    y: torch.Tensor,
+    lr: float,
+    grad_clip: float,
+    micro_batches: int,
+) -> tuple[float, float]:
+    """
+    One update from `micro_batches` forward/backward passes (Phase 3.6, for long contexts).
+
+    The batch (B, T) is split into k = micro_batches pieces of (B/k, T). Each
+    piece's mean loss is divided by k before backward, and backward ADDS into
+    .grad, so after k passes .grad holds
+
+        sum_i (1/k) grad(mean loss of piece i) = grad(mean loss of the whole batch)
+
+    exactly the gradient of training_step on the full batch (up to float
+    rounding; dropout draws different masks). Memory for activations is that
+    of one piece. Measured for the nano GPT at T = 2,048 with a batch of 3 and
+    no gradient checkpointing: 1.2 to 2.5 GB, depending on the attention and
+    the dropout (CONTEXT_WINDOW_EXPLAINED.md). A batch of 32 in one pass would
+    hold about ten times those activations (an estimate, not measured), while
+    8 pieces of 4 stay close to the measured size.
+    Clipping and the optimizer step happen once, on the summed gradient.
+    Returns (mean loss over the batch, gradient norm before clipping).
+    """
+    B = x.shape[0]
+    if micro_batches < 1 or B % micro_batches:
+        raise ValueError(f"batch of {B} cannot be split into {micro_batches} equal micro-batches")
+    for group in optimizer.param_groups:
+        group["lr"] = lr
+    optimizer.zero_grad(set_to_none=True)
+    total = 0.0
+    for xs, ys in zip(x.chunk(micro_batches), y.chunk(micro_batches)):   # (B/k, T) each
+        _, loss = model(xs, ys)
+        (loss / micro_batches).backward()
+        total += loss.item() / micro_batches
+    max_norm = grad_clip if grad_clip > 0 else float("inf")
+    grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm).item()
+    optimizer.step()
+    return total, grad_norm
+
+
 def run_training(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,

@@ -37,6 +37,15 @@ The design, and why each piece is there:
   One process per run, so peak memory is that run's alone and the study can
   be stopped and resumed: a finished part is a JSON file and is skipped.
 
+  Weights are kept (since Phase 3.6; training/checkpointing.py). Before, the
+  best weights lived only in memory and were gone when the run ended: no
+  Phase 3 model can be loaded today. Each run now writes, at every
+  evaluation, <out>/checkpoints/<run>/latest.pt (weights, optimizer, every
+  random state, step, history) and best.pt (the weights dev liked best), with
+  the tokenizer's and the dataset's hashes. An interrupted run continues
+  from latest.pt (--resume, and --all does it by itself) and ends exactly as
+  an uninterrupted one would.
+
 Each run prints, at step 0, a loss close to ln V (the model starts out
 knowing nothing: every token about equally likely). A step-0 loss far from
 ln V means the data or the model is wired wrongly.
@@ -57,12 +66,14 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from dataclasses import asdict
 
 from research.llm_lab.data import locked, stream
 from research.llm_lab.eval import corpus_eval as ce
 from research.llm_lab.models.gpt import GPTConfig, QuantMindNanoGPT
 from research.llm_lab.models.ngram_sparse import HashedNGram, choose
 from research.llm_lab.tokenizer.bpe import BPETokenizer
+from research.llm_lab.training import checkpointing
 from research.llm_lab.training.train_gpt import TrainConfig, lr_at, make_optimizer, resolve_device, training_step
 
 LAB = Path(__file__).resolve().parents[1]
@@ -85,6 +96,13 @@ def out_dir(cfg: dict) -> Path:
         out = Path(cfg["out"]) if Path(cfg["out"]).is_absolute() else LAB / cfg["out"]
     out.mkdir(parents=True, exist_ok=True)
     return out
+
+
+def checkpoint_dir(cfg: dict) -> Path:
+    """Where a study keeps its weights: cfg["checkpoint_dir"] (a relative path is inside the lab), else <out>/checkpoints."""
+    if cfg.get("checkpoint_dir"):
+        return Path(cfg["checkpoint_dir"]) if Path(cfg["checkpoint_dir"]).is_absolute() else LAB / cfg["checkpoint_dir"]
+    return out_dir(cfg) / "checkpoints"
 
 
 def size_label(n_bytes: int) -> str:
@@ -124,12 +142,13 @@ def train_hash_table(cfg: dict, train_bytes: int) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ one run
-def run_arm(cfg: dict, tokenizer: str, train_bytes: int, model_name: str) -> dict:
+def run_arm(cfg: dict, tokenizer: str, train_bytes: int, model_name: str, resume: bool = False) -> dict:
     started = time.time()
     m = cfg["models"][model_name]
     out = out_dir(cfg)
     stem = f"arm_{tokenizer}_{size_label(train_bytes)}_{model_name}"
-    tok = BPETokenizer.load(dataset_dir(cfg) / "tokenizers" / f"{tokenizer}.json")
+    tok_path = dataset_dir(cfg) / "tokenizers" / f"{tokenizer}.json"
+    tok = BPETokenizer.load(tok_path)
     v = views(cfg, tokenizer, train_bytes)
     device = resolve_device(m["device"])
     torch.manual_seed(cfg["seed"])
@@ -150,12 +169,33 @@ def run_arm(cfg: dict, tokenizer: str, train_bytes: int, model_name: str) -> dic
           f"train view {v['train'].n_tokens:,} tokens = {v['train'].n_bytes:,} bytes; ln V = {math.log(tok.vocab_size):.3f}",
           flush=True)
 
+    ckpt = checkpoint_dir(cfg) / stem
+    identity = {"tokenizer": checkpointing.tokenizer_identity(tok_path, tok.vocab_size),
+                "dataset": {**checkpointing.dataset_identity(dataset_dir(cfg)), "train_bytes": train_bytes}}
+    schedule = {"learning_rate": tcfg.learning_rate, "min_lr": tcfg.min_lr, "warmup_steps": tcfg.warmup_steps, "steps": tcfg.steps,
+                "rule": "linear warm-up, then cosine to min_lr (train_gpt.lr_at)"}
     history, recent = [], []
     best = {"bits_per_byte": float("inf"), "step": -1, "state": None}
     stale, stopped_by, step, train_seconds = 0, "budget", 0, 0.0
+    resumed_at, resumed_from, finished = None, None, None
+    if resume and (ckpt / "latest.pt").exists():
+        latest = checkpointing.load(ckpt / "latest.pt")
+        checkpointing.check_tokenizer(latest, tok_path)
+        if latest["model_config"] != asdict(model_cfg):
+            raise checkpointing.CheckpointError(f"{ckpt / 'latest.pt'} was made for another model: {latest['model_config']}")
+        step = checkpointing.restore(latest, model, optimizer, {"batches": batches})
+        meta = latest["metrics"]
+        history, stale, train_seconds, finished = meta["history"], meta["stale"], meta["train_seconds"], meta["stopped_by"]
+        best = {"bits_per_byte": meta["best_bits_per_byte"], "step": meta["best_step"],
+                "state": checkpointing.load(ckpt / "best.pt")["state_dict"]}
+        resumed_at = resumed_from = step
+        print(f"[{stem}] resumed at step {step} from {ckpt / 'latest.pt'}", flush=True)
     cpu_before = sum(os.times()[:2])
-    while True:
-        if step % m["eval_interval"] == 0 or step == m["steps"]:
+    while finished is None:
+        if step == resumed_at:                                     # this evaluation is already in the history
+            resumed_at = None
+            model.train()
+        elif step % m["eval_interval"] == 0 or step == m["steps"]:
             dev = score(v["dev_stop"])
             history.append({"step": step, "dev_bits_per_byte": round(dev.bits_per_byte, 4),
                             "dev_loss_per_token": round(dev.loss_per_token, 4),
@@ -168,12 +208,17 @@ def run_arm(cfg: dict, tokenizer: str, train_bytes: int, model_name: str) -> dic
                 best = {"bits_per_byte": dev.bits_per_byte, "step": step,
                         "state": {k: t.detach().cpu().clone() for k, t in model.state_dict().items()}}
                 stale = 0
+                checkpointing.save(ckpt / "best.pt", model=model, model_config=asdict(model_cfg), step=step, schedule=schedule,
+                                   metrics={"dev_bits_per_byte": dev.bits_per_byte}, **identity)
             else:
                 stale += 1
-            if stale >= m["patience"]:
-                stopped_by = "patience"
-                break
-            if step == m["steps"]:
+            ending = "patience" if stale >= m["patience"] else "budget" if step == m["steps"] else None
+            checkpointing.save(ckpt / "latest.pt", model=model, model_config=asdict(model_cfg), step=step, optimizer=optimizer,
+                               schedule=schedule, rng=checkpointing.capture_rng({"batches": batches}),
+                               metrics={"history": history, "stale": stale, "train_seconds": train_seconds, "stopped_by": ending,
+                                        "best_bits_per_byte": best["bits_per_byte"], "best_step": best["step"]}, **identity)
+            if ending:
+                stopped_by = ending
                 break
             model.train()
         t0 = time.perf_counter()
@@ -182,6 +227,8 @@ def run_arm(cfg: dict, tokenizer: str, train_bytes: int, model_name: str) -> dic
         train_seconds += time.perf_counter() - t0
         recent.append(loss)
         step += 1
+    if finished is not None:                                       # resumed after the last evaluation: nothing left to train
+        stopped_by = finished
     cpu_seconds = sum(os.times()[:2]) - cpu_before
     wall_loop = time.time() - started
 
@@ -216,6 +263,7 @@ def run_arm(cfg: dict, tokenizer: str, train_bytes: int, model_name: str) -> dic
         "train_companies": int(len(np.unique(v["train"].chunk_cik))),
         "passes_over_train": round(steps_run * B * T / v["train"].n_tokens, 2),
         "steps_run": steps_run, "best_step": best["step"], "stopped_by": stopped_by,
+        "checkpoints": {"best": str(ckpt / "best.pt"), "latest": str(ckpt / "latest.pt"), "resumed_from_step": resumed_from},
         "initial": {"dev_loss_per_token": history[0]["dev_loss_per_token"], "ln_vocab": round(math.log(tok.vocab_size), 4)},
         "history": history, "final": final,
         "gap_val_minus_train": round(final["val"]["bits_per_byte"] - final["train_eval"]["bits_per_byte"], 4),
@@ -409,10 +457,10 @@ def run_all(cfg: dict, config_path: Path, in_process: bool = False) -> list[str]
         if (out / f"{stem}.json").exists():
             continue
         if in_process:
-            main(["--config", str(config_path), *args])
+            main(["--config", str(config_path), *args, "--resume"])
         else:
             code = subprocess.call([sys.executable, "-m", "research.llm_lab.training.scaling_study",
-                                    "--config", str(config_path), *args])
+                                    "--config", str(config_path), *args, "--resume"])
             if code != 0:
                 print(f"[{stem}] FAILED with exit code {code}; continuing with the next part", flush=True)
                 continue
@@ -563,6 +611,7 @@ def main(argv=None) -> int:
     parser.add_argument("--arm", help="tokenizer:train_bytes:model")
     parser.add_argument("--baseline", help="tokenizer:train_bytes")
     parser.add_argument("--data", type=int, help="train_bytes")
+    parser.add_argument("--resume", action="store_true", help="an --arm run continues from its latest.pt if there is one")
     parser.add_argument("--repetition", help="tokenizer:train_bytes[:group_bytes]; splits val by how much of it repeats "
                                              "the training text (group_bytes: define the groups by a larger training prefix)")
     args = parser.parse_args(argv)
@@ -580,7 +629,7 @@ def main(argv=None) -> int:
         run_baseline(cfg, tok, int(n))
     if args.arm:
         tok, n, name = args.arm.split(":")
-        run_arm(cfg, tok, int(n), name)
+        run_arm(cfg, tok, int(n), name, resume=args.resume)
     if args.all:
         run_all(cfg, Path(args.config))
     if args.summary or args.all:

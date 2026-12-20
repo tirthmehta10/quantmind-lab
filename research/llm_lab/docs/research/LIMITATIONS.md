@@ -162,7 +162,17 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
   structured form of each question, so a mistake in that form would be repeated by both. Figures the
   companies reported confirm 6 of the 28. Every key was read by hand, but not yet by a second reviewer.
 - **The verifier is tested on the mistakes we thought of.** It judges 435 of 435 planted answers
-  correctly. A kind of mistake nobody planted can still get past it.
+  correctly. A kind of mistake nobody planted can still get past it. Phase 3.6 showed this happening:
+  version 0.1 also passed a note to the grader, a pasted command and a wrong answer line before the right
+  one. The strict verifier (705 of 705 on its own test) refuses those. Attacks nobody has written yet can
+  still get past it too.
+- **No model has been measured on the benchmark in answer mode.** Every prompt is longer than the saved
+  models' 64-token window, so all 28 are blocked before generation (`context_overflow`). That is "not
+  measured", not 0% ability.
+- **The benchmark's companies are in the development splits.** Two bench passages appear verbatim in
+  pretraining dev records, and three bench companies have dev records (nothing in any train split).
+  A model chosen by its dev loss may have been scored on that text; whether any past run's dev sample held
+  those records was not checked.
 - **Text answers in one format only.** There is no code execution and no use of tools over several steps,
   unlike agent benchmarks such as QF-Bench.
 - **The key vault is not a sandbox.** It stops mistakes in our own code, not a program that opens the key

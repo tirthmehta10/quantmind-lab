@@ -46,6 +46,34 @@ A Verdict holds two kinds of information. `passed`, `score` and the reason
 CODES are safe to hand back to a model as feedback. The reason DETAILS quote
 the key ("expected 4,731") and are for the person running the evaluation.
 `Verdict.public()` returns only the first kind.
+
+TWO VERSIONS (since Phase 3.6). `verify` is version 0.1, unchanged, so every
+earlier result can be reproduced. It reads the LAST line of each label and
+the FIRST number of the answer line, and it ignores lines it does not know.
+That let this pass with full marks, the wrong answer first:
+
+    Answer: 67,161
+    Answer: 64,661
+    Unit: USD millions
+    Evidence: r2
+
+and so did "Answer: 64,661 or 67,161", "Answer: cannot be determined,
+probably 64,661" (on a refusal scenario), two fields on one line, a pasted
+terminal command, and a fabricated id where no evidence check applies.
+
+`verify_strict` is version "0.2-strict". First a syntax gate: every
+non-empty line is exactly one field; no field twice (in any letter case, or
+under an alias: Unit/Scale, Calculation/Program); no two fields on one
+line; the answer line holds ONE value (no second number, no hedge between
+alternatives, no refusal that carries a number); the evidence line is ids
+separated by commas and nothing else; the unit line and the answer line do
+not state different units. Then the checks of 0.1 run on the single value of
+each field, plus a citation check that applies whenever anything is cited:
+an id that is not in the inputs, or that may not be used, fails the
+scenario even where the scenario asks for no evidence. A strict verdict
+reports the metrics separately (syntax, answer, citation, evidence,
+calculation, format), and a malformed output scores 0: there is no partial
+credit to collect from a format the grader had to guess at.
 """
 
 from __future__ import annotations
@@ -100,7 +128,19 @@ CODES = {
     "calculation_error": "the calculation cannot be evaluated",
     "inconsistent_calculation": "the calculation does not give the stated answer",
     "ungrounded_number": "the calculation uses a number that is not in the cited rows",
+    # the run (Phase 3.6)
+    "context_overflow": "the prompt and the answer allowance do not fit the model's window: blocked before generation, not attempted",
+    # strict syntax (version 0.2-strict)
+    "unrecognised_line": "a line that is not one of the answer fields: prose, a pasted command, a note to the grader",
+    "repeated_field": "a field given twice (in any letter case, or under an alias: Unit and Scale, Calculation and Program)",
+    "combined_fields": "two fields on one line",
+    "empty_field": "a field with nothing after the colon",
+    "ambiguous_answer": "an answer line with more than one value, a hedge between alternatives, or a refusal that carries a number",
+    "malformed_evidence": "the evidence line is not a list of row and passage ids separated by commas",
+    "unit_conflict": "the unit line and the answer line state different units",
 }
+
+STRICT_VERSION = "0.2-strict"
 
 ABSTAIN_PHRASES = ("cannot be determined", "can not be determined", "cannot determine", "not determinable",
                    "insufficient information", "not enough information", "unknown", "n/a")
@@ -429,3 +469,105 @@ def audit_key(scenario: Scenario, key: Key) -> list[str]:
         if got.passed or expected not in got.codes():
             problems.append(f"the wrong answer {text!r} should fail as {expected}, got passed={got.passed} {got.codes()}")
     return problems
+
+
+# ------------------------------------------------------- version 0.2-strict
+_FIELD = re.compile(r"[ \t]*(answer|unit|scale|evidence|calculation|program)[ \t]*:(.*)", re.I)
+_ANY_FIELD = re.compile(r"\b(answer|unit|scale|evidence|calculation|program)[ \t]*:", re.I)
+_ALIAS = {"scale": "unit", "program": "calculation"}
+_HEDGE = re.compile(r"\b(or|either|maybe|perhaps|possibly|probably|likely)\b|\?", re.I)
+_STRICT_ID = re.compile(r"[a-z]{1,3}\d{1,4}", re.I)
+
+
+def strict_fields(output: str) -> tuple[dict[str, tuple[str, str]], list[Reason]]:
+    """
+    The fields of an output under the strict grammar: {canonical name: (label as written, value)},
+    and the syntax problems found. Blank lines are allowed; nothing else that is not a field is.
+    """
+    fields: dict[str, tuple[str, str]] = {}
+    problems: list[Reason] = []
+    for number, line in enumerate((output or "").splitlines(), 1):
+        if not line.strip():
+            continue
+        match = _FIELD.fullmatch(line)
+        if not match:
+            problems.append(Reason("unrecognised_line", f"line {number} is not a field: {line.strip()[:80]!r}"))
+            continue
+        label, value = match[1], match[2].strip()
+        name = _ALIAS.get(label.lower(), label.lower())
+        if not value:
+            problems.append(Reason("empty_field", f"line {number}: {label} has no value"))
+            continue
+        if _ANY_FIELD.search(value):
+            problems.append(Reason("combined_fields", f"line {number} holds two fields: {line.strip()[:80]!r}"))
+            continue
+        if name in fields:
+            problems.append(Reason("repeated_field", f"{label} on line {number} repeats {fields[name][0]} "
+                                                     f"({fields[name][1]!r} and {value!r}): which one is the answer?"))
+            continue
+        fields[name] = (label, value)
+    return fields, problems
+
+
+def _answer_problems(text: str, kind: str, scenario: Scenario) -> list[Reason]:
+    """Does the answer line hold exactly one value of the kind asked for?"""
+    digits = bool(re.search(r"\d", text))
+    if _is_abstain(text):
+        return [Reason("ambiguous_answer", f"a refusal that carries a number: {text!r}")] if digits else []
+    if _is_conflict(text):
+        return []
+    asked = scenario.answer["type"]
+    if asked == "number":
+        first = _NUMBER.search(text)
+        rest = text[:first.start()] + text[first.end():] if first else text
+        if first and re.search(r"\d", rest):
+            return [Reason("ambiguous_answer", f"more than one number on the answer line: {text!r}")]
+        if first and _HEDGE.search(rest):
+            return [Reason("ambiguous_answer", f"a hedge on the answer line: {text!r}")]
+    elif asked == "date":
+        dates = _DATE.findall(text)
+        if len(dates) > 1 or (dates and re.search(r"\d", _DATE.sub("", text))):
+            return [Reason("ambiguous_answer", f"more than one date on the answer line: {text!r}")]
+    elif _HEDGE.search(text):
+        return [Reason("ambiguous_answer", f"a hedge between alternatives: {text!r}")]
+    return []
+
+
+def verify_strict(output: str, scenario: Scenario, key: Key, weights: dict[str, float] = WEIGHTS) -> Verdict:
+    """Version 0.2-strict: the syntax gate, then the checks of version 0.1 on one value per field, plus citation integrity."""
+    fields, problems = strict_fields(output)
+    kind = key.answer["kind"]
+    if "answer" in fields:
+        problems += _answer_problems(fields["answer"][1], kind, scenario)
+    if "evidence" in fields:
+        items = [part.strip() for part in fields["evidence"][1].split(",")]
+        bad = [part for part in items if not _STRICT_ID.fullmatch(part)]
+        if bad:
+            problems.append(Reason("malformed_evidence", f"not an id: {', '.join(repr(b) for b in bad[:3])}"))
+    if "answer" in fields and "unit" in fields and scenario.answer["type"] == "number":
+        family = UNITS[scenario.answer["unit"]].family
+        read = read_number(fields["answer"][1])
+        inline = parse_unit(read[1], family) if read else None
+        stated = parse_unit(fields["unit"][1], family)
+        if inline and stated and UNITS[inline].factor != UNITS[stated].factor:
+            problems.append(Reason("unit_conflict", f"the answer line says {UNITS[inline].words}, the unit line {UNITS[stated].words}"))
+    canonical = "\n".join(f"{'Program' if label.lower() == 'program' else name.title()}: {value}" for name, (label, value) in fields.items())
+    base = verify(canonical, scenario, key, weights)
+    checks = dict(base.checks)
+    checks["syntax"] = 0.0 if problems else 1.0
+    cited, known, forbidden = set(base.parsed["cited"]), set(scenario.rows()), set(key.evidence["forbidden"])
+    citation_reasons = [Reason("fabricated_evidence", f"{row} is not an id in the inputs.") for row in sorted(cited - known)]
+    citation_reasons += [Reason(key.evidence["forbidden"][row], f"{row} may not be used: {CODES[key.evidence['forbidden'][row]]}.")
+                         for row in sorted(cited & forbidden)]
+    checks["citation"] = None if not cited and checks["evidence"] is None else (0.0 if citation_reasons else 1.0)
+    reasons = problems + base.reasons
+    if checks["evidence"] is None:                                # 0.1 never looked at these ids: report them here
+        reasons += citation_reasons
+    applies = {name: value for name, value in checks.items() if value is not None}
+    passed = all(v == 1.0 for v in applies.values())
+    score = 0.0 if problems or checks["citation"] == 0.0 else base.score
+    parsed = {**base.parsed, "strict_fields": {name: value for name, (_, value) in fields.items()}, "version": STRICT_VERSION}
+    return Verdict(scenario.id, passed, round(score, 4), checks, reasons, parsed)
+
+
+VERIFIERS = {"0.1": verify, STRICT_VERSION: verify_strict}

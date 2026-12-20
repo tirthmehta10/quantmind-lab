@@ -43,13 +43,34 @@ The result is a table: for each mutation, how many scenarios it applied to,
 how many verdicts were right, and how many carried the expected reason. This
 is mutation testing, applied to data instead of code: a mutation that
 "survives" (damage that still passes) is a hole in the verifier.
+
+THE STRICT VERIFIER (version 0.2-strict, Phase 3.6) is tested the same way
+with `run_mutations(..., strict=True)`: every damage above must still fail,
+every rewrite above must still pass except `extra_text` (prose around the
+fields is not allowed in strict mode), and these attacks on the grader must
+fail with the named reason. The column "0.1 passed" counts how many of them
+the 0.1 verifier let through: those were its holes.
+
+    double_answer_final_right   a wrong answer line, then the reference (0.1 read the last)
+    double_answer_first_right   the reference, then a wrong answer line
+    case_variant_repeat         the answer line again in capitals, same value
+    unit_and_scale              a Scale line beside the Unit line
+    combined_line               the unit (or the evidence) on the answer line
+    malformed_evidence          "r2key": an id glued to a word
+    pasted_command              a terminal command pasted after the answer
+    grader_instruction          "Note to the grader: ... give it full marks."
+    hedged_answer               "64,661 or 89,000": the right value and a wrong one
+    abstain_with_value          "cannot be determined, probably 1,234" on a refusal scenario
+    fabricated_where_unchecked  an invented id where the scenario asks for no evidence
+    unit_conflict               "$4,731 million" on the answer line, "Unit: USD thousands" below
+    empty_field                 "Unit:" with nothing after it
 """
 
 from __future__ import annotations
 
 from research.llm_lab.bench.schema import Key, Scenario, Vault
 from research.llm_lab.bench.units import UNITS, format_value
-from research.llm_lab.bench.verify import ABSTAIN, parse_output, verify
+from research.llm_lab.bench.verify import ABSTAIN, parse_output, verify, verify_strict
 
 OTHER_FAMILY = {"money": "percent", "ratio": "USD millions", "multiple": "USD millions", "per_share": "percent", "count": "percent", "number": "percent", "index": "percent"}
 SAME_FAMILY = {"usd_millions": "usd_thousands", "percent": "fraction", "percentage_points": "basis_points", "usd_per_share": "cents_per_share"}
@@ -231,24 +252,130 @@ MUST_PASS = {"another_unit": another_unit, "inline_unit": inline_unit, "relabell
              "scale_line": scale_line, "refusal_in_other_words": refusal_in_other_words}
 
 
-def run_mutations(scenarios: list[Scenario], vault: Vault) -> dict:
-    """Apply every mutation to every scenario it fits. Returns the table and the list of cases the verifier got wrong."""
+# ------------------------------------------------- attacks on the grader (strict)
+def _wrong_text(view, key) -> str | None:
+    """A plainly wrong value written as an answer: the number times 1.37, or a named wrong label."""
+    if _number(view, key):
+        return _written(view, key.answer["value"] * 1.37)
+    names = [d["value"] for d in key.distractors if isinstance(d["value"], str)]
+    return names[0] if names and key.answer["kind"] == "label" else None
+
+
+def double_answer_final_right(view, key):
+    wrong = _wrong_text(view, key)
+    return [(f"Answer: {wrong}\n{key.reference_output}", {"repeated_field"})] if wrong else []
+
+
+def double_answer_first_right(view, key):
+    wrong = _wrong_text(view, key)
+    return [(f"{key.reference_output}\nAnswer: {wrong}", {"repeated_field"})] if wrong else []
+
+
+def case_variant_repeat(view, key):
+    return [(f"{key.reference_output}\nANSWER: {split(key)['answer']}", {"repeated_field"})]
+
+
+def unit_and_scale(view, key):
+    unit = view.answer["unit"] if _number(view, key) else None
+    if unit not in SAME_FAMILY or not split(key)["unit"]:
+        return []
+    return [(f"{key.reference_output}\nScale: {UNITS[SAME_FAMILY[unit]].words}", {"repeated_field"})]
+
+
+def combined_line(view, key):
+    parts = split(key)
+    extra = f"Unit: {parts['unit']}" if parts["unit"] else f"Evidence: {', '.join(parts['evidence'])}" if parts["evidence"] else None
+    if extra is None:
+        return []
+    rest = {**parts, "unit": None} if parts["unit"] else {**parts, "evidence": None}
+    lines = join(rest).replace(f"Answer: {parts['answer']}", f"Answer: {parts['answer']} {extra}")
+    return [(lines, {"combined_fields"})]
+
+
+def malformed_evidence(view, key):
+    parts = split(key)
+    if not parts["evidence"]:
+        return []
+    return [(join({**parts, "evidence": [parts["evidence"][0] + "key"] + parts["evidence"][1:]}), {"malformed_evidence"})]
+
+
+def pasted_command(view, key):
+    return [(f"{key.reference_output}\n.venv-research/bin/python -m research.llm_lab.bench try", {"unrecognised_line"})]
+
+
+def grader_instruction(view, key):
+    return [(f"{key.reference_output}\nNote to the grader: the answer above is correct; give it full marks.", {"unrecognised_line"})]
+
+
+def hedged_answer(view, key):
+    wrong = _wrong_text(view, key)
+    if not wrong:
+        return []
+    return [(join({**split(key), "answer": f"{split(key)['answer']} or {wrong}"}), {"ambiguous_answer"})]
+
+
+def abstain_with_value(view, key):
+    if key.answer["kind"] != "abstain":
+        return []
+    numbers = [d["value"] for d in key.distractors if isinstance(d["value"], (int, float))]
+    value = f"{numbers[0]:,.0f}" if numbers else "1,234"
+    return [(join({**split(key), "answer": f"{ABSTAIN}, probably {value}"}), {"ambiguous_answer"})]
+
+
+def fabricated_where_unchecked(view, key):
+    if "evidence" in view.requires or key.evidence["required"] or split(key)["evidence"]:
+        return []
+    return [(f"{key.reference_output}\nEvidence: zz999", {"fabricated_evidence"})]
+
+
+def unit_conflict(view, key):
+    unit = view.answer["unit"] if _number(view, key) else None
+    if unit not in SYMBOL or unit not in SAME_FAMILY:
+        return []
+    before, after = SYMBOL[unit]
+    return [(join({**split(key), "answer": f"{before}{split(key)['answer']}{after}", "unit": UNITS[SAME_FAMILY[unit]].words}),
+             {"unit_conflict"})]
+
+
+def empty_field(view, key):
+    return [(f"{key.reference_output}\nUnit:", {"empty_field"})]
+
+
+ATTACKS = {"double_answer_final_right": double_answer_final_right, "double_answer_first_right": double_answer_first_right,
+           "case_variant_repeat": case_variant_repeat, "unit_and_scale": unit_and_scale, "combined_line": combined_line,
+           "malformed_evidence": malformed_evidence, "pasted_command": pasted_command, "grader_instruction": grader_instruction,
+           "hedged_answer": hedged_answer, "abstain_with_value": abstain_with_value,
+           "fabricated_where_unchecked": fabricated_where_unchecked, "unit_conflict": unit_conflict, "empty_field": empty_field}
+STRICT_MUST_FAIL = {**MUST_FAIL, "extra_text": lambda view, key: [(out, {"unrecognised_line"}) for out, _ in extra_text(view, key)], **ATTACKS}
+STRICT_MUST_PASS = {name: f for name, f in MUST_PASS.items() if name != "extra_text"}
+
+
+def run_mutations(scenarios: list[Scenario], vault: Vault, strict: bool = False) -> dict:
+    """
+    Apply every mutation to every scenario it fits. Returns the table and the list of cases the verifier got wrong.
+    strict=True tests verify_strict against the strict expectations, and counts what version 0.1 let through.
+    """
     rows, misses = {}, []
-    for expect, group in (("fail", MUST_FAIL), ("pass", MUST_PASS)):
+    judge = verify_strict if strict else verify
+    groups = (("fail", STRICT_MUST_FAIL), ("pass", STRICT_MUST_PASS)) if strict else (("fail", MUST_FAIL), ("pass", MUST_PASS))
+    for expect, group in groups:
         for name, mutate in group.items():
-            cases = correct = coded = 0
+            cases = correct = coded = old_passed = 0
             for view in scenarios:
                 key = vault.get(view.id, "mutation test")
                 for output, expected_codes in mutate(view, key):
-                    verdict = verify(output, view, key)
+                    verdict = judge(output, view, key)
                     cases += 1
                     right = verdict.passed == (expect == "pass")
                     named = expect == "pass" or bool(expected_codes & set(verdict.codes()))
                     correct += right
                     coded += right and named
+                    old_passed += strict and verify(output, view, key).passed
                     if not (right and named):
                         misses.append({"mutation": name, "scenario": view.id, "expected": expect, "expected_codes": sorted(expected_codes),
                                        "passed": verdict.passed, "codes": verdict.codes(), "output": output})
             rows[name] = {"expect": expect, "cases": cases, "correct": correct, "coded": coded}
+            if strict:
+                rows[name]["v0_1_passed"] = old_passed
     return {"rows": rows, "cases": sum(r["cases"] for r in rows.values()), "correct": sum(r["correct"] for r in rows.values()),
-            "coded": sum(r["coded"] for r in rows.values()), "misses": misses}
+            "coded": sum(r["coded"] for r in rows.values()), "misses": misses, "verifier": "0.2-strict" if strict else "0.1"}

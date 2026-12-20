@@ -197,3 +197,49 @@ def test_a_relative_output_path_stays_inside_the_lab(tmp_path, monkeypatch):
     assert study.out_dir({"name": "n"}) == tmp_path / "artifacts" / "eval" / "n"
     assert study.out_dir({"name": "n", "out": "artifacts/eval/shared"}) == tmp_path / "artifacts" / "eval" / "shared"
     assert study.out_dir({"name": "n", "out": str(tmp_path / "elsewhere")}) == tmp_path / "elsewhere"
+
+
+# ------------------------------------------------- weights kept (Phase 3.6)
+def test_every_model_run_keeps_its_best_and_latest_weights(finished):
+    """Phase 3 kept the best weights in memory only. Now each run leaves best.pt and latest.pt, tied to its tokenizer."""
+    import torch
+    from research.llm_lab.models.gpt import GPTConfig, QuantMindNanoGPT
+    from research.llm_lab.training import checkpointing as ck
+    root, cfg, _, _ = finished
+    result = json.loads((root / "run_a" / "arm_bytes_20KB_tiny.json").read_text())
+    best = ck.load(result["checkpoints"]["best"])
+    latest = ck.load(result["checkpoints"]["latest"])
+    ck.check_tokenizer(best, study.dataset_dir(cfg) / "tokenizers" / "bytes.json")
+    assert best["step"] == result["best_step"] and latest["step"] == result["steps_run"] and best["optimizer"] is None
+    assert latest["metrics"]["stopped_by"] == result["stopped_by"] and latest["optimizer"]["state"]
+    assert best["dataset"]["receipt_sha256"] and best["dataset"]["train_bytes"] == 20_000
+    model = QuantMindNanoGPT(GPTConfig(**best["model_config"]))
+    model.load_state_dict(best["state_dict"])                                     # loads into a freshly built model
+    assert model.num_parameters() == result["model"]["parameters"]
+    with pytest.raises(ck.CheckpointError, match="tokenizer mismatch"):
+        ck.check_tokenizer(best, study.dataset_dir(cfg) / "tokenizers" / "bpe300.json")
+
+
+def test_a_run_that_crashes_resumes_and_ends_as_if_it_never_stopped(finished, monkeypatch):
+    root, cfg, _, _ = finished
+    crashed, _ = make_config(root, "run_c")
+    real = study.training_step
+    calls = {"n": 0}
+
+    def dies_at_step_30(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 31:                                                       # after the evaluation at step 20 was saved
+            raise KeyboardInterrupt("power cut")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(study, "training_step", dies_at_step_30)
+    with pytest.raises(KeyboardInterrupt):
+        study.run_arm(crashed, "bytes", 20_000, "tiny")
+    monkeypatch.setattr(study, "training_step", real)
+    resumed = study.run_arm(crashed, "bytes", 20_000, "tiny", resume=True)
+    first = json.loads((root / "run_a" / "arm_bytes_20KB_tiny.json").read_text())
+    strip = lambda history: [{k: v for k, v in row.items() if k != "train_seconds"} for row in history]
+    assert resumed["checkpoints"]["resumed_from_step"] == 20
+    assert strip(resumed["history"]) == strip(first["history"]) and resumed["steps_run"] == first["steps_run"]
+    assert resumed["final"] == first["final"] and resumed["sample"] == first["sample"]
+    assert resumed["memorisation"] == first["memorisation"] and resumed["best_step"] == first["best_step"]

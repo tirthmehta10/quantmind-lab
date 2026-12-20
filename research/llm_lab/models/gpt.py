@@ -28,8 +28,10 @@ from dataclasses import asdict, dataclass
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import torch.utils.checkpoint
 
 from research.llm_lab.models.attention import MultiHeadAttention
+from research.llm_lab.models.fused_attention import FusedMultiHeadAttention
 
 
 @dataclass
@@ -41,6 +43,11 @@ class GPTConfig:
     n_layer: int = 4          # L: transformer blocks
     ff_dim: int = 512         # hidden width of the feed-forward network (4 × D is standard)
     dropout: float = 0.1
+    # Phase 3.6 options for long contexts. The defaults are the original model, so every saved checkpoint still loads.
+    attention: str = "manual"     # manual: the hand-written heads | sdpa: the same weights through F.scaled_dot_product_attention
+    position: str = "learned"     # learned: a (block_size, D) table | rope: rotary embeddings in q and k, no table
+    tie_weights: bool = False     # lm_head shares the token embedding's (V, D) matrix: V x D fewer parameters
+    checkpoint: bool = False      # recompute each block's activations in the backward pass: less memory, more time
 
 
 class FeedForward(nn.Module):
@@ -65,7 +72,8 @@ class Block(nn.Module):
     def __init__(self, cfg: GPTConfig) -> None:
         super().__init__()
         self.ln1 = nn.LayerNorm(cfg.n_embd)
-        self.attn = MultiHeadAttention(cfg.n_embd, cfg.n_head, cfg.block_size, cfg.dropout)
+        attention = FusedMultiHeadAttention if cfg.attention == "sdpa" else MultiHeadAttention
+        self.attn = attention(cfg.n_embd, cfg.n_head, cfg.block_size, cfg.dropout, rope=cfg.position == "rope")
         self.ln2 = nn.LayerNorm(cfg.n_embd)
         self.ffwd = FeedForward(cfg.n_embd, cfg.ff_dim, cfg.dropout)
 
@@ -77,17 +85,52 @@ class Block(nn.Module):
         return x
 
 
+def _compatible_state(module, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs) -> None:
+    """
+    Runs before load_state_dict copies anything (Phase 3.6).
+
+    1. Hand-written and fused attention share every weight; only the causal
+       mask buffers differ (the fused kernel needs none). A state saved by one
+       loads into the other: masks the model does not keep are dropped, and a
+       state with no masks at all gets the model's own (they are fixed, never
+       trained). A state with SOME masks missing is left alone, so the usual
+       "missing key" error still fires.
+    2. A tied model keeps one matrix for token_embedding and lm_head. Loading
+       a state where the two differ would silently keep whichever came last,
+       so it is refused.
+    """
+    own = {name for name, _ in module.named_buffers() if name.endswith(".mask")}
+    given = [key for key in state_dict if key.startswith(prefix) and key.endswith(".mask")]
+    for key in given:
+        if key[len(prefix):] not in own:
+            del state_dict[key]
+    if own and not given:
+        buffers = dict(module.named_buffers())
+        for name in own:
+            state_dict[prefix + name] = buffers[name]
+    if module.cfg.tie_weights:
+        emb, head = state_dict.get(prefix + "token_embedding.weight"), state_dict.get(prefix + "lm_head.weight")
+        if emb is not None and head is not None and not torch.equal(emb, head):
+            error_msgs.append("this model ties lm_head to the token embedding, but the state holds two different matrices")
+
+
 class QuantMindNanoGPT(nn.Module):
     def __init__(self, cfg: GPTConfig) -> None:
         super().__init__()
+        if cfg.attention not in ("manual", "sdpa") or cfg.position not in ("learned", "rope"):
+            raise ValueError(f"unknown attention {cfg.attention!r} or position {cfg.position!r}")
         self.cfg = cfg
         self.token_embedding = nn.Embedding(cfg.vocab_size, cfg.n_embd)      # (V, D)
-        self.position_embedding = nn.Embedding(cfg.block_size, cfg.n_embd)   # (T_max, D)
+        if cfg.position == "learned":
+            self.position_embedding = nn.Embedding(cfg.block_size, cfg.n_embd)   # (T_max, D)
         self.drop = nn.Dropout(cfg.dropout)
         self.blocks = nn.ModuleList(Block(cfg) for _ in range(cfg.n_layer))
         self.ln_f = nn.LayerNorm(cfg.n_embd)
         self.lm_head = nn.Linear(cfg.n_embd, cfg.vocab_size)                 # (D -> V)
         self.apply(self._init_weights)
+        if cfg.tie_weights:
+            self.lm_head.weight = self.token_embedding.weight                # one (V, D) matrix to read tokens in and to score them out
+        self.register_load_state_dict_pre_hook(_compatible_state)
 
     @staticmethod
     def _init_weights(module: nn.Module) -> None:
@@ -105,11 +148,16 @@ class QuantMindNanoGPT(nn.Module):
         B, T = idx.shape
         if T > self.cfg.block_size:
             raise ValueError(f"sequence length {T} exceeds block_size {self.cfg.block_size}")
-        positions = torch.arange(T, device=idx.device)             # (T,) = 0, 1, ..., T-1
-        x = self.token_embedding(idx) + self.position_embedding(positions)  # (B, T, D) + (T, D) broadcasts
+        x = self.token_embedding(idx)                              # (B, T, D)
+        if self.cfg.position == "learned":
+            positions = torch.arange(T, device=idx.device)         # (T,) = 0, 1, ..., T-1
+            x = x + self.position_embedding(positions)             # (B, T, D) + (T, D) broadcasts
         x = self.drop(x)
         for block in self.blocks:
-            x = block(x)                                           # (B, T, D)
+            if self.cfg.checkpoint and self.training:
+                x = torch.utils.checkpoint.checkpoint(block, x, use_reentrant=False)   # recomputed in the backward pass
+            else:
+                x = block(x)                                       # (B, T, D)
         logits = self.lm_head(self.ln_f(x))                        # (B, T, V)
 
         loss = None
@@ -166,10 +214,10 @@ def expected_parameter_count(cfg: GPTConfig) -> dict[str, int]:
     }
     parts = {
         "token embedding": V * D,
-        "position embedding": T * D,
+        "position embedding": T * D if cfg.position == "learned" else 0,       # rotary embeddings have no parameters
         f"{L} blocks × {sum(per_block.values()):,}": L * sum(per_block.values()),
         "final layer norm": 2 * D,
-        "lm_head": D * V + V,
+        "lm_head": (0 if cfg.tie_weights else D * V) + V,                       # tied: only the bias is its own
     }
     parts["total"] = sum(parts.values())
     return {"per_block": per_block, **parts}

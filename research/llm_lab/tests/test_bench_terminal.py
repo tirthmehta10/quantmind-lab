@@ -28,11 +28,11 @@ from research.llm_lab.tokenizer.char_tokenizer import CharTokenizer
 class Session:
     """A desk whose keyboard is a list of lines and whose screen is a string."""
 
-    def __init__(self, tmp_path, artifacts=None) -> None:
+    def __init__(self, tmp_path, artifacts=None, policy="strict") -> None:
         self.scenarios, self.vault = schema.load_suite()
         self.typed: list[str] = []
         self.printed: list[str] = []
-        self.desk = Desk(self.scenarios, self.vault, solvers.available(artifacts or tmp_path / "no_checkpoints_here"),
+        self.desk = Desk(self.scenarios, self.vault, solvers.available(artifacts or tmp_path / "no_checkpoints_here", policy=policy),
                          read=lambda prompt: self.typed.pop(0), write=self.printed.append, reports=tmp_path / "reports")
 
     def do(self, line: str, *typed: str) -> str:
@@ -136,8 +136,10 @@ def _save_checkpoints(root):
 
 
 def test_saved_checkpoints_are_found_run_compared_and_never_handed_a_key(tmp_path):
+    # The historical (Phase 3.5) policy, named explicitly since Phase 3.6 made strict the default:
+    # the model is given the last window of the prompt and the rest is cut. Assertions unchanged.
     _save_checkpoints(tmp_path / "artifacts")
-    session = Session(tmp_path, tmp_path / "artifacts")
+    session = Session(tmp_path, tmp_path / "artifacts", policy="truncate")
     assert session.desk.models() == ["tiny:best", "tiny:last", "tiny_bigram:model"]
     ran = session.do("run tiny:best")
     assert "passed 0 of 28" in ran and "reads the last 16 character(s)" in ran       # untrained: it writes no answer line at all
@@ -155,3 +157,40 @@ def test_saved_checkpoints_are_found_run_compared_and_never_handed_a_key(tmp_pat
     for run in session.desk.choice_runs.values():
         assert all(0.0 <= c["credit"] <= 1.0 and 0 <= c["picked"] < c["options"] for c in run.choices.values())
     assert set(p for p, _ in session.vault.log) == {"score", "options"}              # options are prepared before the model is asked
+
+
+def test_strict_policy_blocks_what_does_not_fit_and_never_calls_the_model(tmp_path, monkeypatch):
+    """The Phase 3.6 default: a 16-character window cannot hold a 1,000-character prompt, so nothing is generated."""
+    _save_checkpoints(tmp_path / "artifacts")
+    calls = []
+    monkeypatch.setattr(QuantMindNanoGPT, "forward", lambda self, *a, **k: calls.append(1) or (_ for _ in ()).throw(AssertionError("called")))
+    session = Session(tmp_path, tmp_path / "artifacts")
+    ran = session.do("run tiny:best")
+    assert "passed 0 of 28" in ran and "attempted 0, blocked 28, failed 0" in ran and "question seen in 0 of 28" in ran
+    assert "context_overflow x28" in ran and calls == []
+    run = session.desk.runs["tiny:best"]
+    assert set(run.blocked) == {s.id for s in session.scenarios} and set(run.outputs.values()) == {""}
+    assert all(v.codes() == ["context_overflow"] and set(v.checks.values()) == {None} for v in run.verdicts.values())
+    assert session.vault.reads("score") == 0                                         # nothing was attempted, so no key was needed
+    one = session.do("run tiny:best 23")
+    assert "QMB-023  BLOCKED  context_overflow:" in one and "+ 160 reserved for the answer > window of 16" in one
+    seen = session.do("context tiny:best 23")
+    assert "fits          no" in seen and "question      NOT visible" in seen and "BLOCKED: the model is not called" in seen
+    chosen = session.do("choice tiny:best")
+    assert "0 of 28 right" in chosen and "not measured: every prompt was blocked" in chosen and calls == []
+
+
+def test_historical_runs_are_offered_beside_the_strict_ones_and_labelled(tmp_path):
+    _save_checkpoints(tmp_path / "artifacts")
+    factories = solvers.available(tmp_path / "artifacts", historical=True)
+    assert [n for n in factories if ":" in n] == ["tiny:best", "tiny:last", "tiny_bigram:model",
+                                                  "tiny:best@truncate", "tiny:last@truncate", "tiny_bigram:model@truncate"]
+    strict, historical = factories["tiny:best"](), factories["tiny:best@truncate"]()
+    assert (strict.policy, historical.policy) == ("strict", "truncate")
+    view = schema.load_scenarios()[22]
+    cut = historical.inspect(view)
+    assert cut.status == "truncated" and cut.visible == 16 and not cut.question_visible and cut.contract_visible is False
+    tokenizer = CharTokenizer.load(tmp_path / "artifacts" / "tokenizers" / "tiny.json")
+    tail = (schema.render_prompt(view) + "\n\n")[-16:]                               # the last 16 characters: the end of the answer format
+    assert historical.shown(view) == "".join(c if c in tokenizer.stoi else "?" for c in tail) and tail.endswith("show it.\n\n")
+    assert strict.inspect(view).status == "context_overflow" and strict.shown(view) is None

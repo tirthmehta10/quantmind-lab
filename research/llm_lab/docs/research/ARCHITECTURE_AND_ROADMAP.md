@@ -222,7 +222,10 @@ research/llm_lab/
   tokenizer/  models/  training/  eval/     GPT, BPE, n-gram, study, rewards            built
   rl/                           grpo.py (track A), market_env.py (track B) designed (6)
   bench/                        QuantMind Bench: suite, verifier, terminal built (3.5)
-  tests/                        one test file per module                   475 tests
+  bench/context.py  robustness.py  contamination.py  supplement.py   strict context policy, variants, scan, data quality  built (3.6)
+  training/checkpointing.py  long_context.py   resumable checkpoints; memory and speed at long windows  built (3.6)
+  hybrid.py  healthcheck.py     research-only hybrid demo; lab health report               built (3.6)
+  tests/                        one test file per module                   673 tests
   docs/01, 02, 03               learning guides, one per phase             built
   docs/guides/                  one guide per component (knowledge graph)  built
   docs/research/                paper analysis; this document              built

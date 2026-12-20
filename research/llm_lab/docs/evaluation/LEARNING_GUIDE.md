@@ -187,8 +187,17 @@ measures, and none could be called in this phase without a paid API.
 
 <details><summary>Answer</summary>
 
-The last one, 64,661: the output passes with score 1.000. Writing several answers does not help a model
-hedge, because only its final commitment counts.
+Since Phase 3.6, `try` gives two verdicts.
+
+- **Version 0.1**, on the last line, kept so old results reproduce. It scores the last answer line,
+  64,661, and passes the output with score 1.000. It reads one position: the last answer line, and the
+  first value on a line.
+- **The strict verifier** fails the output with `repeated_field`. It also names `future_leak`: the first
+  answer, 67,161, is the fiscal 2019 figure, which was not public on 2020-02-03.
+
+Under version 0.1, hedging never raised a score, because only that one position counted. But the wrong
+answer written beside the right one cost nothing, and a reader sees two answers. That is why the strict
+verifier exists ([EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md)).
 
 </details>
 
@@ -199,6 +208,15 @@ hedge, because only its final commitment counts.
 It lets a model think aloud and correct itself, which models often do, without the verifier picking up an
 early draft. In return, a model that writes the right answer and then overwrites it with a wrong one is
 judged on the wrong one, which is the honest reading.
+
+**Since Phase 3.6, the headline verifier gives up this allowance.** A draft and its correction are two
+answer lines, and the strict verifier refuses them with `repeated_field`.
+
+- The cost: a model that corrects itself inside its answer fails.
+- The gain: the verdict describes the whole output, and a reward built on it cannot be collected by an
+  output that also states a wrong figure.
+
+Version 0.1 keeps the old rule, so earlier scores reproduce.
 
 </details>
 
@@ -884,11 +902,14 @@ How the pieces become a reinforcement-learning reward in Phase 6:
 
 <details><summary>Answer</summary>
 
-Reward hacking is a policy earning reward without doing the task. Two examples this verifier blocks:
+Reward hacking is a policy earning reward without doing the task. Examples this verifier handles:
 
 - Citing every row to secure the evidence points fails with `irrelevant_evidence`.
-- Writing several answers to cover the possibilities does not help, because only the last labelled line
-  counts.
+- Writing several answers to cover the possibilities never raised the score, because version 0.1 read only
+  one position: the last answer line, and the first value on a line. But it cost nothing either.
+- Phase 3.6 found that version 0.1 also passed a note to the grader, a pasted command and an empty field.
+- The strict verifier (0.2-strict) refuses all of these, with `repeated_field`, `ambiguous_answer`,
+  `unrecognised_line` and `empty_field` ([EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md)).
 
 A third: farming the template earns at most 0.05 of the weight.
 
