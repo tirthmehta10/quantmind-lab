@@ -650,6 +650,22 @@ def test_with_a_declared_contact_requests_are_paced_cached_and_it_stays_out_of_t
     assert sec_edgar.SecClient(store, user_agent="Other other@example.org").user_agent == "Other other@example.org"
 
 
+def test_archive_files_come_from_the_filing_folder_and_are_stored_by_company_and_accession(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEC_USER_AGENT", "Some Person person@example.org")
+    url = sec_edgar.archive_url(1234, "0000950170-23-002852", "FilingSummary.xml")
+    assert url == "https://www.sec.gov/Archives/edgar/data/1234/000095017023002852/FilingSummary.xml"
+    reg = json.loads(json.dumps(registry.load()))
+    net, clock = FakeNet({url: b"<FilingSummary/>"}), FakeTime()
+    store = RawStore(tmp_path / "raw", opener=net, sleep=clock.sleep, clock=clock.clock, reg=reg)
+    client = sec_edgar.SecClient(store)
+    got = client.archive_file(1234, "0000950170-23-002852", "FilingSummary.xml")
+    assert got.path.read_bytes() == b"<FilingSummary/>"
+    assert got.path.as_posix().endswith("sec_edgar/archives/1234/000095017023002852/FilingSummary.xml")
+    client.archive_file(1234, "0000950170-23-002852", "FilingSummary.xml")
+    assert len(net.calls) == 1                                                # a stored file is not fetched again
+    assert "person@example.org" not in store.manifest_path("sec_edgar").read_text()
+
+
 def test_a_sec_refusal_is_not_retried(tmp_path, monkeypatch):
     monkeypatch.setenv("SEC_USER_AGENT", "Some Person person@example.org")
     reg = json.loads(json.dumps(registry.load()))
@@ -679,3 +695,18 @@ def test_qa_downloads_are_pinned_to_commits():
     for url, _ in list(qa.FINQA_FILES.values()) + [qa.CONVFINQA_ZIP] + list(qa.TATQA_FILES.values()):
         assert re.search(r"/[0-9a-f]{40}/", url), url                      # a commit hash, never a moving branch
     assert set(qa.FINQA_FILES) == set(qa.TATQA_FILES) == {"train", "dev", "test"}
+
+
+def test_every_entry_has_one_decision_and_the_audit_document_states_it():
+    import re
+    from research.llm_lab.data import registry
+    reg = registry.load()
+    decided = {sid: registry.decision(e) for sid, e in reg["sources"].items()}
+    assert set(decided.values()) <= set(registry.DECISIONS)
+    assert decided["tatqa"] == "ALREADY_AVAILABLE" and reg["sources"]["tatqa"]["training"] == "research_only"
+    assert decided["fred"] == "REJECTED" and decided["kl3m_edgar"] == "DEFERRED" and decided["qlib"] == "NOT_A_DATA_SOURCE"
+    doc = (Path(registry.__file__).parents[1] / "docs" / "data" / "LICENSING_AUDIT.md").read_text(encoding="utf-8")
+    rows = {m[0]: m[1:] for m in re.findall(r"^\| `([a-z0-9_]+)` \| ([A-Z_]+) \| ([a-z_]+) \| ([a-z_]+) \|", doc, re.M)}
+    assert set(rows) == set(reg["sources"]), set(rows) ^ set(reg["sources"])
+    for sid, e in reg["sources"].items():
+        assert rows[sid] == (decided[sid], e["training"], e["redistribution"]), sid

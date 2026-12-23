@@ -1,7 +1,7 @@
 # Roadmap
 
 **Development status: active research and development.** Last checked against the repository on
-18 December 2026.
+21 December 2026.
 
 This page says where the project stands and what comes next. The designs behind each planned item (inputs,
 method, how it is judged, when it may start) are in
@@ -37,12 +37,23 @@ Two rules govern the whole roadmap:
   - a contamination scan, a hybrid demo and a healthcheck.
 
   [Phase 4 readiness](evaluation/PHASE_4_READINESS.md)
+- Data quality, instructions and rewards before fine-tuning (Phase 3.7):
+  - an inventory and a licence decision for every data item;
+  - the revenue rules tested against 194 income statements, and a versioned corrections table;
+  - a contamination audit: 2 companies, 933 pretraining chunks and 347 QA records left out of selection;
+  - the instruction format quantmind-instruct/1, a 100-record pilot and the converted SFT records;
+  - a grounding check and reward v2, measured on corrupted and correct answers from RL train and dev tasks
+    held out from the rule-writing (the test splits stay sealed);
+  - a briefing schema, 16 real-world scenarios and nine learning guides;
+  - a pretraining driver and its smoke test.
+
+  [Phase 3.7 results](evaluation/PHASE_3_7_RESULTS.md)
 
 ## In progress
 
 | Work | State | Next step |
 |---|---|---|
-| Extended financial GPT pretraining | First extended runs recorded: 24,000 steps on 10 MB and on 100 MB | A 72,000-step run of the nano model on 100 MB (about half an hour, with saved checkpoints), then the same model with a 256-token context at equal training time |
+| Extended financial GPT pretraining | First extended runs recorded: 24,000 steps on 10 MB and on 100 MB. Phase 3.7 built the driver for a 2,048-token window and smoke-tested it | Re-time the speed on mains power. Then, with the owner's approval, the nano run at T = 2,048: 3,355 updates of 8,192 tokens, one pass over the 27.5 M tokens on disk ([readiness](evaluation/PHASE_4_READINESS.md)) |
 | Historical stock price ingestion | Blocked on a licensed source; eight providers reviewed; contracts and label code tested on synthetic prices | Choose a source whose terms permit model training, then build `data/sources/prices.py` |
 | Point-in-time quantitative training datasets | Factor panel built from statement figures and macro series | Return labels and price-based factors, as soon as prices exist; an earnings-surprise factor from figures already collected |
 
@@ -52,15 +63,15 @@ Two rules govern the whole roadmap:
 |---|---|---|
 | Phase 4 | **Pretrained financial model benchmarking**: score one small open pretrained model on our validation text | Its bits per byte stand next to ours in the experiment register |
 | Next, Phase 3.5 follow-up | **Held-out financial benchmark**: the 14 QuantMind Bench categories rebuilt from validation companies and sealed | Built, sealed with an access log, and scored once per milestone |
-| Phase 4 | Context long enough for the benchmark | A model whose context holds the longest benchmark prompt with its answer (1,163 BPE tokens; 1,272 with the strict policy's 128-token allowance) is scored in answer mode, not only by multiple choice. Phase 3.6 measured a 2,048-token window as affordable for the nano GPT ([readiness](evaluation/PHASE_4_READINESS.md)) |
+| Phase 4 | Context long enough for the benchmark | A model whose context holds the longest benchmark prompt with its answer (1,163 BPE tokens; 1,272 with the strict policy's 128-token allowance) is scored in answer mode, not only by multiple choice. Phase 3.6 measured a 2,048-token window as affordable for the nano GPT, and Phase 3.7 smoke-tested the setup ([readiness](evaluation/PHASE_4_READINESS.md)) |
 | Phase 4 | Pretraining target | The GPT beats the Kneser-Ney n-gram on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported for new and for repeated text separately |
 | Phase 3b, with prices | First walk-forward test of the forecasting baselines and of each single factor | Rank IC per factor with its interval across folds, positive or not |
 | Phase 4, with prices | **ARIMA forecasting**, then **LightGBM and XGBoost** on the factor panel | Trees beat the best single factor on identical folds |
 | After the tree models | **LSTM forecasting** | Kept only if it beats the trees, across seeds |
 | With prices | **Market regime detection**: rules, hidden Markov model, volatility clustering | Model errors differ across regimes on held-out years; a label that changes nothing is dropped |
 | With a licensed text source | **Financial sentiment intelligence** | A text source with a usable licence exists; the first candidate is 8-K press releases from the SEC |
-| Phase 5 | **Financial LoRA fine-tuning** with MLX on the instruction dataset | The fine-tuned model beats its base model on the instruction development set |
-| Phase 6 | **GRPO reinforcement learning** on the verifiable reward tasks | It beats the supervised-only model on held-out tasks |
+| Phase 5 | **Financial LoRA fine-tuning** with MLX on the instruction dataset (quantmind-instruct/1: 24,270 training and 3,102 development records) | The fine-tuned model beats its base model on the instruction development set |
+| Phase 6 | **GRPO reinforcement learning** on the verifiable reward tasks, with reward v2 once its rules pass a fresh held-out set (every set it has seen was read while fixing them) | It beats the supervised-only model on held-out tasks |
 | Phase 6, with prices | **Portfolio risk optimization** and the research simulator | Risk analytics and a historical replay with costs and slippage, tested |
 | Phase 6 | **PPO-based market simulation** | Starts only if the earlier phases produced a ranking model worth simulating; must beat equal weight, the benchmark and a greedy use of the best supervised ranker, after costs |
 | Phase 7 | **Local financial LLM deployment** | Quantised local inference, with speed and accuracy measured |

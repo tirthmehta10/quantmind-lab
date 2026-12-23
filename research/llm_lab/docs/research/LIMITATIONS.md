@@ -9,13 +9,18 @@ open. This page is updated with every research milestone. Figures come from the
 - **No model here predicts returns.** No experiment on real prices exists, because no price data has been
   collected.
 - **No trading result exists**, simulated or real. The project has no real-money trading integration.
-- **No reinforcement learning has been run.** The reward tasks and the reward function are built; a policy
-  has not been trained on them.
+- **No reinforcement learning has been run.** The reward tasks and two reward functions are built. Reward
+  v2 (Phase 3.7) refuses corrupted answers that v1 accepts, on RL train and dev tasks held out from its
+  rule-writing. No policy has been trained on either,
+  so whether v2 gives a useful training signal is untested.
 - **No model of ours produces usable financial analysis.** The language models are small research models
   scored by how well they predict the next token. On QuantMind Bench 0.1, 28 financial questions answered
   from given data, they pass none. They read only the last 64 characters of each prompt, which are the same
   in every scenario. On multiple choice they are at or below guessing.
 - **No fine-tuned model exists**, and no pretrained model has been scored on our data yet.
+- **No model's hallucination rate has been measured.** The grounding check has been measured on
+  human-written references and on generated corruptions of them. How often a model of ours would invent a
+  figure is unknown: no model of ours can yet answer a question.
 - **No test-set number exists.** The three sealed test splits have been opened 0 times. Every figure in
   this repository comes from development or validation data.
 
@@ -117,8 +122,16 @@ open. This page is updated with every research milestone. Figures come from the
   had no licence, or carried a licence its uploader could not grant.
 - **No FRED or ALFRED.** Their terms prohibit machine-learning use. Macro data comes from the Federal
   Reserve and the Bureau of Labor Statistics directly, which leaves out dated revisions.
-- **Two research-only datasets are kept out** (Financial PhraseBank, FinanceBench) so that every built
-  dataset has a clean licence.
+- **Two research-only datasets are kept out** (Financial PhraseBank, FinanceBench). A third, TAT-QA, is
+  inside the SFT and RL datasets. Phase 3.7 found its licence unclear (below), so those datasets are for
+  non-commercial research only.
+- **A dataset's licence does not cover the documents it quotes.** The FinQA and ConvFinQA annotations carry
+  their own licences (MIT, CC BY), but the report pages they quote are the companies' text. TAT-QA's pages
+  come from annualreports.com, which grants no reuse rights, and its README (CC BY 4.0) and its paper
+  (non-commercial) disagree. A commercial build refuses TAT-QA in code
+  ([LICENSING_AUDIT.md](../data/LICENSING_AUDIT.md)).
+- **10-Q, 8-K and earnings-release text is approved but not downloaded.** Its size has not been estimated.
+  The rule is to state the size first, and to ask before anything over ~2 GB.
 - **Nothing is redistributed.** The repository holds code and documentation. Each user builds the datasets
   from the original sources under those sources' terms.
 - **Licences change.** Each finding carries the date it was read. Several price providers rewrote their
@@ -140,6 +153,10 @@ open. This page is updated with every research milestone. Figures come from the
 | Supplier, customer and competitor relationships | Empty in the knowledge graph: we do not infer relationships without quoted evidence |
 | Factor dates are month-ends | Not a trading calendar; that arrives with prices |
 | The universe is the historical S&P 500 since 2016 | Large US companies only |
+| Revenue where the two mapping rules disagree: 420 of 26,480 filing groups | The frozen datasets keep v1's figure. Corrections v1 records the figure the statement presents for 344 of them, and no figure for 76 |
+| 1,381 statement figures flagged | Period end after the filing date 84, unexpected unit 549, `Revenues` tagged 0 165, a flow figure with no period start 583. Flagged in corrections v1, not removed |
+| Filing times | Read as UTC, they predict the filing date for 98.9% of a 7,235-filing sample. US holidays are not modelled, and the 80 misses were not examined |
+| TAT-QA records have no dates | Future-leakage checks on them fall back to "a year no source names" |
 
 ## 10. Limitations of the market bot
 
@@ -172,7 +189,12 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
 - **The benchmark's companies are in the development splits.** Two bench passages appear verbatim in
   pretraining dev records, and three bench companies have dev records (nothing in any train split).
   A model chosen by its dev loss may have been scored on that text; whether any past run's dev sample held
-  those records was not checked.
+  those records was not checked. From Phase 3.7, checkpoint selection leaves out:
+  - the pretraining dev chunks of the 2 companies whose pages are in the bench;
+  - 933 dev chunks that are near duplicates of training text;
+  - 347 QA dev records, 283 of them from a bench company.
+
+  Past runs were selected before this ([CONTAMINATION_AUDIT.md](../data/CONTAMINATION_AUDIT.md)).
 - **Text answers in one format only.** There is no code execution and no use of tools over several steps,
   unlike agent benchmarks such as QF-Bench.
 - **The key vault is not a sandbox.** It stops mistakes in our own code, not a program that opens the key
@@ -180,7 +202,31 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
 - **One synthetic fixture.** No licensed price history is on disk, so the total-return scenario uses
   invented prices.
 
-## 12. Unresolved research questions
+## 12. Limitations of the instruction data, the grounding check and reward v2 (Phase 3.7)
+
+- **The checks read patterns, not meaning.** Advice, forecasts, causes and injected instructions are matched
+  against word lists and regular expressions, and a paraphrase outside them passes. The cause check is word
+  overlap within one source sentence. The list of injection phrases has 7 patterns.
+- **Period binding is positional.** A correct sentence that names the period after two figures can be
+  refused. The suite has no corruption of this kind, so the rate is not measured
+  ([ANTI_HALLUCINATION.md](../evaluation/ANTI_HALLUCINATION.md)).
+- **Known refusals of correct text.** A scale given only in a table header is not applied: one reference is
+  refused for it. An advice phrase quoted from a source ("price target" in a vesting condition) is refused
+  on purpose.
+- **The rates are for generated corruptions.** The corruptions are one change at a time, and a model's
+  errors will not be. The false-acceptance rates bound what the suite catches, not what a model will
+  produce.
+- **No held-out set remains for the current rules.** Every set the reward has been scored on was read
+  while fixing it. The sealed RL test split is kept for the final evaluation, so the next honest
+  measurement needs new tasks.
+- **Reward v1 cannot read the instruction format.** It refuses 50.40% of the pilot's correct answers, so
+  the pilot can be scored only by v2.
+- **Support is not truth.** A figure copied correctly from a wrong source document passes.
+- **The Phase 4 speed is not settled.** The smoke test ran at 15,286 tokens per second, on battery, under
+  memory pressure and mostly in dark wake (the machine slept for most of the run). Phase 3.6's short runs
+  measured 38,815. It must be re-timed awake on mains power before the run is planned.
+
+## 13. Unresolved research questions
 
 1. Does the nano GPT overtake the n-gram on 100 MB when it trains for half an hour or longer, or does it
    level off first?
@@ -201,3 +247,7 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
 11. Which licensed price source permits model training at a cost this project can justify?
 12. How long a context, and how much supervised fine-tuning, does a small model need before it passes any
     QuantMind Bench scenario, and does a sealed version of the benchmark agree with the public one?
+13. How often does a model of ours break the grounding rules once it can answer, and how many of those
+    breaks does the detector miss? The detector's miss rate is known only for generated errors.
+14. Does reward v2 hold on tasks its rules have never seen, and do its −0.5 penalty and 0.30 shaping floor
+    give GRPO a usable gradient?

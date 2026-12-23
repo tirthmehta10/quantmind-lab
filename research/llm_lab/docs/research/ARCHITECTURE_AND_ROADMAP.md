@@ -5,6 +5,8 @@ papers suggested (analysis: [PAPER_ANALYSIS.md](PAPER_ANALYSIS.md)). Nothing fro
 Numbers of things that exist come from receipts on disk
 (`.venv-research/bin/python -m research.llm_lab.data.inventory`); everything else is marked as planned.
 
+Sections 2, 4.5, 5, 6 and 10 were updated on 2026-12-21, after Phase 3.7.
+
 State words used below: **built** = code, tests and a real result exist. **designed** = specified here, not
 written. **blocked** = cannot start until a named decision or input arrives.
 
@@ -52,8 +54,8 @@ which data caused which behaviour, and each has its own way of leaking the futur
 
 | Component | State | Real result |
 |---|---|---|
-| Source registry and licence gate | built | 34 sources reviewed: 12 approved (9 in use), 2 restricted, 4 need the user, 12 rejected, 4 frameworks for reference |
-| Raw store | built | 4.08 GB downloaded, every file hashed in a manifest |
+| Source registry and licence gate | built | 40 sources reviewed: 13 approved (9 in use), 3 restricted, 4 need the user, 15 rejected, 5 frameworks for reference. Phase 3.7 gives each a decision class ([licensing audit](../data/LICENSING_AUDIT.md)) |
+| Raw store | built | 4.12 GB downloaded in 466 files (Phase 3.7 added 435 SEC statement files, 38.1 MB), every file hashed in a manifest |
 | Reference tables | built | 129,124 filings · 123,432 events · 2,230,035 statement figures · 36,257 macro points · 664 companies |
 | Identity (ticker → company) | built | 745 tickers since 2016 → 664 companies by evidence; 54 tickers unlinked and listed |
 | Pipeline 1, pretraining | built | 3,477 filings read; 369.6 MB train text; test split sealed, opened 0 times |
@@ -65,7 +67,13 @@ which data caused which behaviour, and each has its own way of leaking the futur
 | Labels, purged walk-forward, baselines, metrics | built | tested on simulated prices only |
 | Knowledge graph | built | 1,793 nodes · 124,761 edges, every edge with evidence; 4 relation types defined but empty |
 | Incremental ingestion | built | pilot on 2026-12-17: 3 daily indices, 71 companies had filed, 5 fetched, 8 of 8 checks passed. A second run on 2026-12-18 rebuilt the tables after a macro fix: an empty download was caught in staging, the store was hardened, 8 of 8 checks passed |
-| Inventory | built | one command lists every download, dataset and sealed split |
+| Inventory | built | one command lists every download, dataset and sealed split; Phase 3.7 adds an audit from proposed to evaluated |
+| Corrections v1 (3.7) | built | revenue for 26,480 filing groups: where the two rules disagree, the figure the income statement presents (194 statements read), or none; 1,381 facts flagged; reference v1 unchanged |
+| Selection exclusions v1 (3.7) | built | 2 companies and 933 pretraining dev chunks, and 347 QA dev records, left out of checkpoint selection |
+| Instruction format quantmind-instruct/1 (3.7) | built | 13 tasks; pilot of 100 records (94 real, 6 synthetic); 24,270 train and 3,102 dev records converted and valid |
+| Grounding check and reward v2 (3.7) | built | false acceptance on corrupted answers 0.0718% (RL dev) and 0.0346% (RL train), against 88% for reward v1; false rejection 0.36% and 0%. Held out from the rule-writing, not test sets |
+| Briefing schema and renderer (3.7) | built | 14 of 14 synthetic fixtures; 16 of 16 real-world scenarios against the code |
+| Pretraining driver (3.7) | built | smoke test of the Phase 4 setup: every check passed in 43 updates; the full run is not started |
 
 ## 3. Research findings in one page
 
@@ -179,7 +187,7 @@ does not change model behaviour, it is not kept. **Starts when:** prices exist.
 |---|---|---|
 | Agent | The fine-tuned language model | A small policy network |
 | Action | Writing an answer | Portfolio weights for the next period |
-| Reward | Computed by a program: correct number, grounded figures, working that executes (`eval/verifiable.py`, built and audited) | Benchmark-relative return after costs, minus a penalty for risk and for breaking allocation limits |
+| Reward | Computed by a program: correct number, grounded figures, working that executes (`eval/verifiable.py`, built and audited; reward v2 in `eval/reward_v2.py` adds independent components and grounding gates, Phase 3.7) | Benchmark-relative return after costs, minus a penalty for risk and for breaking allocation limits |
 | Algorithm | GRPO: sample several answers per task, reward each, push the model toward the better ones | PPO with constraints on position size |
 | Baseline to beat | The same model after supervised fine-tuning only, on the same tasks | Equal weight, the benchmark, and the best supervised ranker used greedily |
 | May start when | A supervised model exists and its reward on the RL dev tasks is recorded | The simulator exists and the supervised baselines are reproducible |
@@ -191,9 +199,10 @@ what the starting model already knew.
 
 | Phase | Work | Done when |
 |---|---|---|
-| **3** (now) | Data platform, four pipelines, graph, ingestion, scaling study | **Done**, except items listed under 3b |
+| **3** | Data platform, four pipelines, graph, ingestion, scaling study | **Done**, except items listed under 3b |
+| **3.5–3.7** | Evaluation before training; diagnosis and repair; data quality, the instruction format, grounding, reward v2 and the Phase 4 smoke test | **Done** |
 | **3b** | Daily prices and corporate actions → labels, price factors, first walk-forward of baselines and single factors; earnings-surprise factor; daily ingestion on a schedule | Blocked on the price-source decision (section 9) |
-| **4** | Pretraining sized by the scaling study: BPE tokens, 100 MB, the nano GPT for half an hour and more (saved at intervals), then nano with a longer context at equal time, before any larger model; score one small open model from Hugging Face on the same validation text. In parallel on the quant side: ARIMA and boosted trees | The GPT beats Kneser-Ney order 8 on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported with the three repetition groups; trees beat the best single factor |
+| **4** | Pretraining sized by the scaling study: BPE tokens, 100 MB, the nano GPT for half an hour and more (saved at intervals), then nano with a longer context at equal time, before any larger model. Phase 3.7 fixed the first run: nano at T = 2,048, 3,355 updates of 8,192 tokens; score one small open model from Hugging Face on the same validation text. In parallel on the quant side: ARIMA and boosted trees | The GPT beats Kneser-Ney order 8 on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported with the three repetition groups; trees beat the best single factor |
 | **5** | Supervised fine-tuning with LoRA (MLX) on the instruction set; base model scored first | Fine-tuned model beats the base model on the instruction dev set; reward on RL dev tasks recorded |
 | **6** | Track A (GRPO) on the reward tasks; simulator; Track B only if 3b and 4 delivered a ranker worth trading | RL beats its supervised baseline on held-out tasks |
 | **7** | Final evaluation on the sealed test splits (opened once, with a logged reason), local inference, and the bot using our model behind a flag with Claude as fallback | A written evaluation, and the production self-check still passing |
@@ -225,9 +234,14 @@ research/llm_lab/
   bench/context.py  robustness.py  contamination.py  supplement.py   strict context policy, variants, scan, data quality  built (3.6)
   training/checkpointing.py  long_context.py   resumable checkpoints; memory and speed at long windows  built (3.6)
   hybrid.py  healthcheck.py     research-only hybrid demo; lab health report               built (3.6)
-  tests/                        one test file per module                   673 tests
+  data/audit.py  quality.py  leakage.py   inventory audit; data quality and corrections; contamination   built (3.7)
+  data/instruct.py  build_instruct_pilot.py   instruction format, pilot, SFT conversion             built (3.7)
+  eval/grounding.py  reward_v2.py  scenarios.py   anti-hallucination check; reward v2; scenarios    built (3.7)
+  briefing.py  training/pretrain.py   briefing schema and renderer; pretraining driver          built (3.7)
+  tests/                        one test file per module                   857 tests
   docs/01, 02, 03               learning guides, one per phase             built
-  docs/guides/                  one guide per component (knowledge graph)  built
+  docs/guides/                  one guide per component (knowledge graph; nine from 3.7)  built
+  docs/data/                    inventory, licensing, contamination, instructions, briefing  built (3.7)
   docs/research/                paper analysis; this document              built
   docs/evaluation/              QF-Bench analysis, benchmark, tests, guide built
 ```
@@ -283,7 +297,12 @@ only after an explicit decision by the maintainer, and only where the licence al
 1. A decision on the price source (section 9, row 1). With prices: `data/sources/prices.py`, labels, price-based factors, and the
    first honest test of whether any factor ranks returns.
 2. Earnings-surprise factor (needs earnings per share collected from the statement figures we already hold).
-3. Phase 4, first run: nano GPT, 72,000 steps on 100 MB (a little over half an hour, saved at intervals),
-   against the n-gram's 0.954; and one small open model scored on the same validation text.
+3. Phase 4, first run, once the owner approves it: re-time the speed on mains power, then the nano GPT at
+   T = 2,048, 3,355 updates of 8,192 tokens over the 27.5 M tokens on disk
+   ([readiness](../evaluation/PHASE_4_READINESS.md)); and one small open model scored on the same validation
+   text.
 4. Put `data.ingest --run` on a daily schedule once the pilot runs have been reviewed.
 5. The extraction step for quoted supplier, customer and competitor sentences from 10-K text.
+6. New tasks that reward v2's rules have never seen, so its false-acceptance rate can be measured on a
+   held-out set again before any RL.
+7. A size estimate for the 10-Q, 8-K and earnings-release text, before any download.

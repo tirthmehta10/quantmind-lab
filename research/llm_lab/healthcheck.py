@@ -1,5 +1,5 @@
 """
-One command that says what works, what is broken, and what has never been tested (Phase 3.6).
+One command that says what works, what is broken, and what has never been tested (Phase 3.6; Phase 3.7 rows added).
 
     .venv-research/bin/python -m research.llm_lab.healthcheck
     .venv-research/bin/python -m research.llm_lab.healthcheck --json     # the same, as JSON on stdout
@@ -42,6 +42,7 @@ ROOT = LAB.parents[1]
 ARTIFACTS = LAB / "artifacts"
 DATASETS = ARTIFACTS / "datasets"
 EVAL = ARTIFACTS / "eval" / "phase_3_6"
+EVAL37 = ARTIFACTS / "eval" / "phase_3_7"
 STATUSES = ("PASS", "FAIL", "WARNING", "BLOCKED", "NOT TESTED")
 ML_LIBRARIES = ("torch", "mlx", "transformers", "peft", "trl")   # the repository's own definition (test_guards.py, test_char_lm.py);
                                                                 # numpy and pandas are production dependencies of yfinance
@@ -305,10 +306,143 @@ def whatsapp_guards():
     return ("PASS" if ok else "FAIL"), f"test_guards.py in .venv: {passes} PASS, {fails} FAIL, exit {done.returncode}", {"pass": passes, "fail": fails}
 
 
+def instruction_data():
+    """Phase 3.7: the 100-record instruction pilot under the current rules, and the SFT records converted to that format."""
+    from research.llm_lab.data import instruct
+    path = DATASETS / "instruct" / "pilot_v1" / "pilot.jsonl"
+    if not path.exists():
+        return "NOT TESTED", "no instruction pilot built (run data.build_instruct_pilot)", {}
+    records = [json.loads(line) for line in path.open(encoding="utf-8")]
+    invalid = [r["id"] for r in records if instruct.validate(r)]
+    synthetic = sum(1 for r in records if r["synthetic"])
+    detail = (f"pilot {len(records)} records ({len(records) - synthetic} from SEC filings, {synthetic} synthetic and labelled), "
+              f"{len(invalid)} fail validation under the current rules")
+    receipt = DATASETS / "instruct" / "sft_converted_v1" / "RECEIPT.json"
+    if receipt.exists():
+        c = json.loads(receipt.read_text())["stats"]
+        detail += f"; SFT converted: train {c['train']['valid']:,} of {c['train']['records']:,}, dev {c['dev']['valid']:,} of {c['dev']['records']:,} valid"
+    return ("FAIL" if invalid else "PASS" if receipt.exists() else "WARNING"), detail, {"invalid": invalid[:5]}
+
+
+def _split(place: str) -> str:
+    """The split a place names: 'pretrain dev' -> 'dev', 'sft_train' -> 'train'. Never a substring test: 'pretrain' contains 'train'."""
+    return place.split()[-1].split("_")[-1]
+
+
+def audits():
+    """Phase 3.7: the quality and contamination audits were run and saved, and no training split leaks."""
+    files = {k: EVAL37 / k / f"{k}.json" for k in ("quality", "leakage")}
+    absent = [k for k, f in files.items() if not f.exists()]
+    if absent:
+        return "NOT TESTED", f"no {' or '.join(absent)} audit saved (run data.quality / data.leakage)", {}
+    leak = json.loads(files["leakage"].read_text())
+    crossed = {k: v for k, v in leak["qa"]["company_overlap"].items() if v and "train" in {_split(part) for part in k.split(" & ")}}
+    late = leak["future"]["quant_rows_known_after_their_date"]
+    bench_train = {sid: c for sid, c in leak["bench"]["company_records"].items() if any(_split(k) == "train" for k in c)}
+    bad = crossed or late or bench_train
+    return ("FAIL" if bad else "PASS"), (f"quality and leakage audits saved; companies shared by a train split and another split: "
+                                         f"{crossed or 'none'}; rows known after their date: {late}; bench companies in train splits: "
+                                         f"{list(bench_train) or 'none'}"), {}
+
+
+# the classes, in the archived first_pass_rejections.json (classified by hand, one record at a time), that count
+# as the verifier's error; 'correct' and 'ambiguous' rejections do not
+FALSE_REJECTION = ("verifier defect fixed", "verifier limitation", "kept strict")
+
+
+def validator():
+    """Phase 3.7: the anti-hallucination layer on the synthetic briefings, and its measured false rejection."""
+    from research.llm_lab import briefing
+    failures = [n for n in briefing.FIXTURES if briefing.validate(briefing.render(briefing.fixture(n)), universe=briefing.UNIVERSE)[0]]
+    detail = f"{len(briefing.FIXTURES) - len(failures)} of {len(briefing.FIXTURES)} synthetic briefings pass structure and grounding"
+    status = "FAIL" if failures else "PASS"
+    first = EVAL37 / "convert" / "first_pass_rejections.json"
+    if first.exists():
+        saved = json.loads(first.read_text())
+        held = saved["summary"]["held out"]
+        detail += (f"; on {held['records']:,} held-out FinQA/ConvFinQA/TAT-QA references the first pass falsely rejected "
+                   f"{held['verifier false rejection']:,} ({held['verifier_false_rejection_rate']:.2%})")
+        # each row names its class and its verdict after the fixes, stored when the file was written ("now": None = accepted)
+        false = [r for r in saved.get("rows", []) if not r.get("tuning_sample") and r["class"].split(":")[0] in FALSE_REJECTION]
+        if false:
+            remaining = [r["class"].split(":")[0] for r in false if r.get("now")]
+            detail += (f"; {len(false) - len(remaining)} fixed since, {len(remaining)} remain{'s' if len(remaining) == 1 else ''}"
+                       f"{' (' + ', '.join(remaining) + ')' if remaining else ''}; the after-fix figure is no longer held out")
+            if len(false) != held["verifier false rejection"]:
+                status = "FAIL" if failures else "WARNING"
+                detail += f"; the rows hold {len(false)} false rejections, the summary {held['verifier false rejection']}"
+    return status, detail, {"failures": failures}
+
+
+def _reward_counts(summary: dict) -> dict | None:
+    """
+    Wrong answers accepted and right answers refused, counted from the per-case tallies. The summaries round
+    their rates to 4 decimals (28 of 80,974 is stored as 0.0003), which is too coarse to print as a rate.
+    """
+    cases = summary.get("cases")
+    if not cases:
+        return None
+    bad = [c for c in cases.values() if c["kind"] == "corruption"]
+    good = [c for c in cases.values() if c["kind"] != "corruption"]
+    return {"corrupted": sum(c["n"] for c in bad), "correct": sum(c["n"] for c in good),
+            "accepted": {v: sum(c[f"{v}_accepted"] for c in bad) for v in ("v1", "v2")},
+            "refused": {v: sum(c["n"] - c[f"{v}_accepted"] for c in good) for v in ("v1", "v2")}}
+
+
+def reward_v2():
+    """The last held-out measurement (RL train, first pass) decides; the figures after its one fix are shown beside it."""
+    held = EVAL37 / "reward" / "first_pass_train" / "rl_train_held_out.json"
+    if not held.exists():
+        return "NOT TESTED", "reward v2 not measured on held-out tasks (run eval.reward_v2)", {}
+    r = json.loads(held.read_text())["summary"]
+    far, frr, k = r["false_acceptance"], r["false_rejection"], _reward_counts(r)
+    if k:
+        far = {v: k["accepted"][v] / k["corrupted"] for v in ("v1", "v2")}
+        frr = {v: k["refused"][v] / k["correct"] for v in ("v1", "v2")}
+        detail = (f"held-out RL train, first pass: wrong answers accepted, v1 {k['accepted']['v1']:,} of {k['corrupted']:,} "
+                  f"({far['v1']:.2%}), v2 {k['accepted']['v2']:,} ({far['v2']:.4%}); right answers refused, v1 "
+                  f"{k['refused']['v1']:,} of {k['correct']:,}, v2 {k['refused']['v2']:,} ({frr['v2']:.2%})")
+    else:
+        detail = (f"held-out RL train, first pass, {r['outputs']:,} outputs: false acceptance v1 {far['v1']:.1%}, v2 {far['v2']:.2%}; "
+                  f"false rejection v1 {frr['v1']:.1%}, v2 {frr['v2']:.2%}")
+    now = EVAL37 / "reward" / "report.json"
+    seen = json.loads(now.read_text())["sets"].get("rl_train_seen") if now.exists() else None
+    if seen:
+        s, ks = seen["summary"], _reward_counts(seen["summary"])
+        detail += (f"; after one fix (no longer held out): v2 accepts {ks['accepted']['v2']:,} of {ks['corrupted']:,} wrong answers "
+                   f"and refuses {ks['refused']['v2']:,} of {ks['correct']:,} right ones" if ks else
+                   f"; after one fix (no longer held out): v2 {s['false_acceptance']['v2']:.2%} false acceptance, "
+                   f"{s['false_rejection']['v2']:.2%} false rejection")
+    detail += " (no RL run)"
+    return ("PASS" if far["v2"] <= 0.01 and frr["v2"] <= 0.02 else "WARNING"), detail, {"false_acceptance": far, "false_rejection": frr}
+
+
+def scenarios_check():
+    from research.llm_lab.eval import scenarios
+    results = scenarios.run()
+    failed = [r["scenario"] for r in results if not r["passed"]]
+    checks = sum(len(r["checks"]) for r in results)
+    return ("FAIL" if failed else "PASS"), (f"{len(results)} real-world scenarios, {checks} checks against the code, failed: "
+                                            f"{failed or 'none'}; how a model behaves on them is not testable yet (no fine-tuned model)"), {}
+
+
+def smoke_test():
+    path = EVAL37 / "smoke" / "smoke.json"
+    if not path.exists():
+        return "NOT TESTED", "no Phase 4 smoke test saved", {}
+    s = json.loads(path.read_text())
+    failed = [k for k, v in s["checks"].items() if not v["pass"]]
+    detail = (f"{s['steps_taken']['total']} steps (limit {s['steps_taken']['limit']}), {s['model']['parameters']:,} parameters, window "
+              f"{s['model']['config']['block_size']}: step-0 loss {s['step0']['train_loss']:.4f} (ln V {s['step0']['ln_v']:.4f}), reload "
+              f"logit difference {s['reload']['max_abs_logit_diff_same_device']}, resume ok {s['resume']['ok']}, CPU ok {s['cpu']['ok']}; "
+              f"failed checks: {failed or 'none'}. Mechanics only: no real training")
+    return ("PASS" if s["passed"] and not failed else "FAIL"), detail, {}
+
+
 def missing():
-    return "NOT TESTED", ("not built or not run yet: a model trained with a window that fits the prompts; supervised fine-tuning; "
-                          "reinforcement learning (deferred by instruction); earnings-surprise scenarios (no licensed analyst estimates); "
-                          "a real-data scenario of negative operating cash flow despite a profit (data found, scenario not built)"), {}
+    return "NOT TESTED", ("not built or not run yet: full pretraining, supervised fine-tuning, LoRA and reinforcement learning (not started, "
+                          "by instruction); any measurement of a model on the scenarios; licensed market prices, news and analyst "
+                          "estimates (synthetic fixtures only); 10-Q, 8-K and earnings-release text (approved and deferred; its size is not estimated yet)"), {}
 
 
 CHECKS = [
@@ -319,6 +453,9 @@ CHECKS = [
     ("answers", "calculation and evidence accuracy (rules)", rules_accuracy), ("answers", "calculation and evidence accuracy (neural)", neural_accuracy),
     ("evaluation", "benchmark", benchmark), ("evaluation", "evaluation integrity", integrity),
     ("resources", "memory", memory), ("resources", "latency", latency),
+    ("data", "instruction data (3.7)", instruction_data), ("data", "quality and contamination audits (3.7)", audits),
+    ("answers", "anti-hallucination validator (3.7)", validator), ("answers", "reward v2 (3.7)", reward_v2),
+    ("evaluation", "real-world scenarios (3.7)", scenarios_check), ("models", "Phase 4 smoke test (3.7)", smoke_test),
     ("production", "WhatsApp guards", whatsapp_guards), ("roadmap", "missing capabilities", missing),
 ]
 
@@ -329,7 +466,7 @@ def run_all() -> list[Check]:
 
 def report(checks: list[Check]) -> str:
     width = max(len(c.name) for c in checks)
-    lines = ["QuantMind Lab healthcheck (Phase 3.6)", ""]
+    lines = ["QuantMind Lab healthcheck (Phase 3.7)", ""]
     for c in checks:
         lines.append(f"  {c.status:10}  {c.name:{width}}  {c.detail}")
     counts = {s: sum(1 for c in checks if c.status == s) for s in STATUSES}
@@ -340,7 +477,7 @@ def report(checks: list[Check]) -> str:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Report what works, what is broken and what has never been tested.")
     parser.add_argument("--json", action="store_true", help="print JSON instead of the table")
-    parser.add_argument("--save", type=Path, default=EVAL / "healthcheck.json", help="where to save the JSON record")
+    parser.add_argument("--save", type=Path, default=EVAL37 / "healthcheck.json", help="where to save the JSON record")
     args = parser.parse_args(argv)
     checks = run_all()
     payload = {"when": time.strftime("%Y-%m-%d %H:%M:%S"), "checks": [asdict(c) for c in checks]}

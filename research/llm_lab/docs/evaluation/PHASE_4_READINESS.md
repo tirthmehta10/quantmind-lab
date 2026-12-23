@@ -1,4 +1,4 @@
-# Phase 4 readiness (after Phase 3.6)
+# Phase 4 readiness (after Phase 3.7)
 
 Phase 4 in the [roadmap](../ROADMAP.md) is **pretraining a small GPT** on the lab's financial text, with
 two goals:
@@ -7,13 +7,14 @@ two goals:
   that excludes zero;
 - reach a context long enough to read a benchmark question.
 
-This document says what is ready, what is not, and what to run first. Nothing in it has been started:
-Phase 3.6 ran no training.
+This document says what is ready, what is not, and what to run first. Phase 3.6 ran no training. Phase 3.7
+ran only the readiness smoke test of Section 4: 43 optimizer steps that check the mechanics. No model worth
+evaluating has been trained.
 
 ## 1. The assessment
 
-**Ready to start Phase 4 with a smoke run and one nano pretraining experiment, once the owner approves.
-Not ready to claim any financial ability.**
+**Ready to start the first nano pretraining run, once the owner approves it. Re-time it with the machine
+awake on mains power first. Not ready to claim any financial ability.**
 
 What Phase 3.6 established:
 
@@ -21,7 +22,21 @@ What Phase 3.6 established:
 - Their neural accuracy is therefore **blocked, not 0%**. The healthcheck reports it as BLOCKED.
 - The rules solver's 28 of 28 is arithmetic, not a model.
 - The infrastructure to train a model that can read the questions is built, tested and measured.
-- Three steps between it and a training run are not done (Section 4).
+- Three steps between it and a training run were not done (Section 4).
+
+What Phase 3.7 added:
+
+- **The pretraining driver.** `training/pretrain.py`, with `configs/pretrain_nano_2048.json`, builds the
+  Section 3 setup. It refuses more than 50 updates without `--approved`.
+- **The smoke test.** It passed every check in 43 steps, including resuming in a new process and a
+  one-batch check (Section 4, item 2).
+- **Selection without leaked text.** 1,064 of the 5,492 dev chunks are removed from checkpoint selection:
+  two companies whose text is in bench prompts, and 933 chunks that are near duplicates of train text.
+- **A run sized to the tokenized text.** 3,355 updates of 8,192 tokens are one pass over the 27.5 M tokens
+  on disk.
+- **Data for the later phases.** The instruction format with a validated pilot and conversion
+  ([INSTRUCTION_DESIGN.md](../data/INSTRUCTION_DESIGN.md)), and reward v2 measured on RL train and dev tasks held out from its rule-writing
+  ([REWARD_ENGINEERING.md](REWARD_ENGINEERING.md)); the test splits stay sealed. Nothing was fine-tuned and no RL was run.
 
 ## 2. What is ready
 
@@ -35,7 +50,8 @@ What Phase 3.6 established:
 | Checkpoints | `best.pt` and `latest.pt` with optimizer, schedule, every random state, tokenizer and dataset identity; resuming gives bit-identical weights | `test_checkpointing.py`, `test_scaling_study.py` |
 | Memory and speed | measured for 2 shapes × 4 windows × 7 variants on this laptop | [CONTEXT_WINDOW_EXPLAINED.md](CONTEXT_WINDOW_EXPLAINED.md) |
 | Evaluation | strict verifier (705 of 705 on its own test); blocked kept apart from failed; 151 robustness variants; contamination scan | [EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md) |
-| Health | 11 PASS, 0 FAIL, 3 WARNING, 2 BLOCKED, 1 NOT TESTED | `python -m research.llm_lab.healthcheck` |
+| Pretraining driver | `training/pretrain.py`; the smoke test passed every check in 43 steps | `artifacts/eval/phase_3_7/smoke/smoke.md` |
+| Health | 2026-12-21: 17 PASS, 0 FAIL, 3 WARNING (checkpoints, evaluation integrity, memory), 2 BLOCKED (context limits, neural accuracy), 1 NOT TESTED (capabilities not built). The day's first run showed 1 FAIL from a defect in the check itself: `pretrain dev` was read as a train split because "pretrain" contains "train". The check was fixed and a test added | `python -m research.llm_lab.healthcheck`; saved to `artifacts/eval/phase_3_7/healthcheck.json` |
 
 ## 3. Recommended architecture for the first Phase 4 run
 
@@ -73,26 +89,40 @@ first real run must log its own speed, and save `latest.pt` so a long run can st
 
 ## 4. What is not ready
 
-1. **No training script uses the new options yet.**
-   - `scaling_study.MODEL_KEYS` passes only the six original model fields.
-   - Neither training loop calls `accumulated_step`.
-   - The options and accumulation are tested as functions; wiring them into a config is the first Phase 4
-     change.
-2. **No smoke run at the new window.** That means at most 50 steps at T = 2,048 on the real pretraining
-   text. It should show:
-   - a first loss near ln 4,096 = 8.318 (the memory benchmark measured 8.34 to 8.38 on random tokens);
-   - finite losses;
-   - a `latest.pt` that resumes;
-   - a one-batch overfit.
-3. **Only a third of the training text is tokenized.**
-   - The pretraining build wrote BPE token files for the first 120 MB of the train split (its
-     `train_token_bytes` setting, 120,000,000): 32,942 of 101,326 chunks, 27,483,606 tokens.
-   - The 84.5 M figure counts the whole 369.6 MB split (`long_context --only lengths`).
-   - A pass over the files as they stand takes about 12 minutes at 38,815 tokens/s. A pass over the whole
-     split needs the token files extended first.
-4. **The selection data overlap the benchmark.** Two pretraining dev records contain a 13-word run of a
-   bench passage (QMB-002 and QMB-028), and three bench companies have dev records. Exclude them from
-   checkpoint selection, or report selection with and without them.
+Items 1 to 4 were the Phase 3.6 blockers. Phase 3.7 resolved them, and the evidence is listed with each.
+
+1. **Resolved: a training driver uses the options.** `training/pretrain.py` builds the model from
+   `configs/pretrain_nano_2048.json` with the Phase 3.6 options (fused attention, dropout 0). It reaches 8,192
+   tokens per update with `accumulated_step`: 4 sequences in 2 passes.
+2. **Resolved: the smoke run at the new window.** Every check passed
+   (`artifacts/eval/phase_3_7/smoke/smoke.md`, 2026-12-20):
+
+   | Check | Measured |
+   |---|---|
+   | first loss | 8.3504, against ln 4,096 = 8.3178 and the predicted 8.3434 |
+   | losses and gradient norms | all finite; norms 0.916 to 1.488 before clipping |
+   | reload | max logit difference 0 on the same device |
+   | resume in a new process | max loss difference 4.77 × 10⁻⁷ (MPS is not bit-exact by design; limit 10⁻⁴) |
+   | one fixed batch, 10 updates | 8.3472 → 6.9101 (a mechanics check, not a full overfit) |
+   | dev loss with the selection exclusions | 7.9706 nats per token |
+   | CPU leg | 3 steps, losses within 4.77 × 10⁻⁷ of the device run |
+   | prompt fit | 187 of 187 prompts fit 2,048 − 128 = 1,920 tokens; the longest is 1,635 |
+   | step budget | 43 of 50 |
+
+3. **Resolved by sizing: the run reads only the tokenized text.** The token files still hold the first 120 MB
+   of the train split: 32,942 of 101,326 chunks, 27,483,606 tokens. The configured 3,355 updates of 8,192
+   tokens (27,484,160) are one pass over them. A longer run needs the token files extended first.
+4. **Resolved: the selection data no longer overlap the benchmark.** The selection view drops 1,064 of 5,492
+   dev chunks (863,924 tokens):
+   - every chunk of the two companies whose dev text is in bench prompts (CIK 849399 and 851968);
+   - the 933 chunks with at least half of their 13-word runs in pretrain train (`data/leakage.py`).
+
+   The dev loss is reported with the exclusions, with the companies only, and without any.
+4a. **New in Phase 3.7: the speed was measured in degraded conditions.** The smoke test ran on battery (73%),
+   under memory pressure, and mostly in dark wake: the machine slept for most of the 964 s. Its median of
+   0.536 s per update (15,286 tokens/s) is about 2.5 times slower than the Phase 3.6 measurement for the same
+   shape. Re-time the run awake, on mains power (`caffeinate -i`), before planning it. Its 30-minute
+   estimate is an upper-side figure.
 5. **The benchmark is not held out.**
    - The 28 keys are public, and the companies come from the dev bucket.
    - A sealed benchmark from validation companies is planned in the roadmap, not built.
@@ -111,14 +141,15 @@ first real run must log its own speed, and save `latest.pt` so a long run can st
 
 | Condition | Status |
 |---|---|
-| Healthcheck: no FAIL | met (exit 0) |
-| Full research test suite passes | met (see the Phase 3.6 report) |
+| Healthcheck: no FAIL | met (exit 0 on 2026-12-21, after the fix to the check in Section 2, and again on 2026-12-22) |
+| Full research test suite passes | met (857 passed on 2026-12-22) |
 | Every bench prompt fits the chosen window with the declared answer allowance | met at 2,048 (36 of 36) |
 | Memory and speed measured at that window | met (short runs) |
-| Training script accepts the options; smoke run and one-batch overfit pass | **not met** |
-| Selection data cleaned of bench overlap, or reported both ways | **not met** |
-| Token files cover the training text the run will read (now 27.5 M of 84.5 M tokens), or the run is sized to them | **not met** |
-| The owner approves the run (the Phase 3.6 brief forbids starting full Phase 4 training) | **not given** |
+| Training script accepts the options; smoke run and one-batch check pass | met (Phase 3.7 smoke test) |
+| Selection data cleaned of bench overlap, or reported both ways | met (both: 1,064 chunks excluded, and reported three ways) |
+| Token files cover the training text the run will read (now 27.5 M of 84.5 M tokens), or the run is sized to them | met (sized: 3,355 updates × 8,192 tokens) |
+| Speed re-timed with the machine awake on mains power | recommended, not met |
+| The owner approves the run (the Phase 3.7 brief forbids starting full pretraining) | **not given** |
 
 ## 6. Learning roadmap
 
@@ -159,12 +190,15 @@ Each step has a document in this folder and something to do by hand.
 .venv-research/bin/python -m research.llm_lab.bench report                      # strict and 0.1 side by side, blocked counted
 .venv-research/bin/python -m research.llm_lab.training.long_context --only memory   # re-measure memory and speed (MPS, minutes)
 .venv-research/bin/python -m research.llm_lab.hybrid --demo                     # the rules pipeline and the blocked neural stage
+.venv-research/bin/python -m research.llm_lab.training.pretrain --smoke          # the readiness smoke test (at most 50 updates)
 ```
 
 ## 8. Budget
 
-$50 available, **$0 spent**. Nothing was bought, no paid API was called, and nothing was downloaded in
-Phase 3.6. The first Phase 4 run needs none of these: it runs on this laptop with data already on disk.
+$50 available, **$0 spent**. Nothing was bought and no paid API was called. Phase 3.6 downloaded nothing.
+Phase 3.7 downloaded 435 files from SEC EDGAR, free public records, under the registry's `sec_edgar` approval:
+215 filing summaries and 220 income-statement pages, 38,113,160 bytes in all. They were used to check the
+revenue rules against the statements companies presented. The first Phase 4 run needs none of these: it runs on this laptop with data already on disk.
 
 ## 9. Interview questions
 

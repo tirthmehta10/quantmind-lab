@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "verified_on": "2026-12-13",
+  "verified_on": "2026-12-20",
   "project_use": "Personal, non-commercial research on one machine. Nothing is redistributed.",
   "sources": {
     "edgar_corpus": {
@@ -115,13 +115,13 @@
       },
       "evidence": "SEC Webmaster FAQ, read through web search on 2026-12-13 because sec.gov refuses fetches from undeclared tools: 'All Government-created content on sec.gov and EDGAR public filing content are free to access and reuse.' Access rules from 'Accessing EDGAR Data': no more than 10 requests a second, and 'Please declare your user agent in request headers', with a sample of the form 'Sample Company Name AdminContact@<domain>'. On 2026-12-13 one request under a generic client name (no contact) was answered with HTTP 403; no further attempt was made. With the user's declared contact (kept in .env, sent to sec.gov only) the SEC answered normally: on 2026-12-13 the company-facts file of one company; on 2026-12-14 the two nightly bulk archives (companyfacts.zip 1,431,965,201 bytes, submissions.zip 1,585,130,406 bytes; hashes in the manifest); on 2026-12-17 three daily index files and fresh files for five companies during an ingestion pilot. All requests were paced at two a second.",
       "decision": "Primary source for fundamentals (XBRL facts with the date each was filed), the filing index, 8-K event items and all text after 2020. History comes from the two bulk archives (one request each instead of one per company); daily increments come from the daily index plus per-company files for the companies that filed (data/ingest.py). The client refuses to start without the contact string in SEC_USER_AGENT.",
-      "gaps": "company_tickers.json lists current tickers only. Former index members are linked to a CIK by evidence (report file names that carry the ticker, proxy statements): 54 of 745 tickers since 2016 remain unlinked and are listed in reference/v1/unresolved_tickers.json. The SEC's Financial Statement Data Sets could link more of them."
+      "gaps": "The SEC's statements (Webmaster FAQ: 'EDGAR public filing content are free to access and reuse'; privacy page: public information 'may be copied or further distributed') and 15 U.S.C. 78ll(1)(D) (EDGAR information 'may be used, resold, or redisseminated by any person who has lawfully obtained such information without restriction') do not address the filing companies' own copyright. Phase 3.7 decision per form: 10-K text and XBRL facts in use; 10-Q and 8-K text, earnings-release exhibits (8-K Item 2.02) and company-filed call transcripts approved under the same terms but not downloaded."
     },
     "finqa": {
       "title": "FinQA: numerical reasoning over financial reports",
       "kind": "dataset",
       "url": "https://github.com/czyssrs/FinQA",
-      "licence": "MIT",
+      "licence": "MIT (repository LICENSE); CC-BY-4.0 (authors' homepage finqasite.github.io)",
       "provenance": "Questions written by finance professionals over pages of S&P 500 annual reports, each with the calculation program that produces the answer (Chen et al., EMNLP 2021).",
       "training": "allowed",
       "redistribution": "attribution",
@@ -132,9 +132,9 @@
         "evaluation"
       ],
       "ingested": true,
-      "evidence": "LICENSE (MIT) through the GitHub API on 2026-12-13. The Hugging Face mirror ibm-research/finqa is tagged cc-by-4.0.",
+      "evidence": "LICENSE (MIT) through the GitHub API on 2026-12-13. Phase 3.7, read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md): the authors' homepage says 'The dataset is under a Creative Commons Attribution 4.0 International License' (since its first commit, 2022-01-29); the Hugging Face copy ibm-research/finqa is tagged cc-by-4.0 and only holds a loader for the GitHub zip. The pages come from IBM's FinTabNet (CDLA-Permissive-1.0, archived page of 2022-01-25), whose section 3.1(a) asks anyone republishing the data to pass on the agreement text; the FinQA repository does not include it. The paper cites the wrong CDLA section (the Sharing licence's).",
       "decision": "Core of the instruction and verifiable-reward sets: the gold program can be run, so an answer can be checked by a program instead of by opinion.",
-      "gaps": "The report excerpts are company-written text from public filings; the licence covers the annotations. English only; reports up to about 2019."
+      "gaps": "The report excerpts are company-written annual-report text; neither MIT nor CC BY nor CDLA addresses the companies' copyright. Two licences are stated (MIT, CC BY 4.0): both allow training and require attribution. English only; reports 1999-2019."
     },
     "convfinqa": {
       "title": "ConvFinQA: conversational numerical reasoning over financial reports",
@@ -151,17 +151,17 @@
         "evaluation"
       ],
       "ingested": true,
-      "evidence": "LICENSE (MIT) through the GitHub API on 2026-12-13. The Hugging Face copy AdaptLLM/ConvFinQA has no licence tag, so the original repository is used.",
+      "evidence": "LICENSE (MIT) through the GitHub API on 2026-12-13. Phase 3.7, read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md): MIT is the only licence stated; it names 'the Software', and neither the README nor the paper states a separate data licence. The conversations are built from FinQA questions on the same report pages (FinQA: CC BY 4.0 per its homepage).",
       "decision": "Adds questions that depend on earlier turns.",
-      "gaps": "Built on FinQA pages, so the two overlap in source documents: split by document, never by question."
+      "gaps": "Built on FinQA pages, so the two overlap in source documents: split by document, never by question. The data licence rests on the repository-wide MIT notice (medium confidence). Test answers are withheld."
     },
     "tatqa": {
       "title": "TAT-QA: question answering over tables and text in financial reports",
       "kind": "dataset",
       "url": "https://github.com/NExTplusplus/TAT-QA",
-      "licence": "MIT (repository); CC-BY-4.0 (Hugging Face mirror next-tat/TAT-QA)",
+      "licence": "CC-BY-4.0 (README, since 2024-02-14); MIT (LICENSE file); paper: 'publicly available for non-commercial use'",
       "provenance": "Questions over hybrid table-plus-paragraph contexts from real financial reports, with answer type, scale and derivation (Zhu et al., ACL 2021).",
-      "training": "allowed",
+      "training": "research_only",
       "redistribution": "attribution",
       "status": "approved",
       "pipelines": [
@@ -170,8 +170,8 @@
         "evaluation"
       ],
       "ingested": true,
-      "evidence": "LICENSE (MIT) through the GitHub API and the Hugging Face tag cc-by-4.0, both read on 2026-12-13.",
-      "decision": "Adds span, count and arithmetic answers with an explicit scale (thousand, million, percent).",
+      "evidence": "LICENSE (MIT) through the GitHub API and the Hugging Face tag cc-by-4.0, both read on 2026-12-13. Phase 3.7, read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md): the README says CC BY 4.0 since commit c915d50 (2024-02-14); the first README (2021) said MIT; the ACL 2021 paper says 'Our dataset is publicly available for non-commercial use.' The reports came from annualreports.com, whose disclaimer grants no reuse rights.",
+      "decision": "Kept for this non-commercial research (span, count and arithmetic answers with an explicit scale). Training is research_only until the authors confirm that CC BY 4.0 replaces the paper's non-commercial statement: a commercial project would have to drop it (registry.require(..., research_only_ok=False) refuses).",
       "gaps": "Derivations are free-form arithmetic strings, not a fixed program language."
     },
     "kl3m_edgar": {
@@ -189,7 +189,8 @@
       "ingested": false,
       "evidence": "Dataset card (version 1.2) read on 2026-12-13.",
       "decision": "Best open source for 10-K text after 2020 and for 10-Q and 8-K text. Not ingested: the 10-K set alone is 31 GB of parquet (ask first), and reading it needs pyarrow plus the KL3M tokenizer to turn ids back into text.",
-      "gaps": "No section split; exhibits included; many refiled duplicates (the card counts 205,079 extra copies)."
+      "gaps": "No section split; exhibits included; many refiled duplicates (the card counts 205,079 extra copies).",
+      "deferred": "size: the 10-K set alone is 31 GB, over the 2 GB ask-first line, and reading it needs pyarrow and the KL3M tokenizer"
     },
     "teraflop_sec_edgar": {
       "title": "TeraflopAI/SEC-EDGAR: all major EDGAR filing types",
@@ -206,7 +207,8 @@
       "ingested": false,
       "evidence": "Dataset card and hub size (295 GB of parquet) read on 2026-12-13.",
       "decision": "Not ingested: far too large for this machine's budget in one piece. A candidate if a filtered slice (S&P 500 CIKs only) can be streamed.",
-      "gaps": "Coverage dates are not stated on the card."
+      "gaps": "Coverage dates are not stated on the card.",
+      "deferred": "size: too large for this machine in one piece; only a streamed S&P 500 slice would fit"
     },
     "alpaca": {
       "title": "Alpaca Market Data API",
@@ -345,7 +347,7 @@
       "redistribution": "unclear",
       "status": "rejected",
       "ingested": false,
-      "evidence": "No licence tag on the hub on 2026-12-13; size from the FinGPT README.",
+      "evidence": "No licence tag on the hub on 2026-12-13 and again in Phase 3.7 (read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md); card commit a2701f2 says 'More Information needed'). Composition from the FinGPT repository: FPB 3,634 rows x6 (CC BY-NC-SA 3.0, LexisNexis news), FiQA-SA 938 x21 (no licence), TFNS 9,543 x2 (MIT, collected with the Twitter API; X's policy allows sharing post IDs only), NWGI 16,184 x1 (no licence, labels generated by ChatGPT). About 30,300 of 76,772 rows are unique.",
       "decision": "Rejected: no licence, and the parts it was assembled from carry their own terms."
     },
     "sp500_earnings_transcripts": {
@@ -358,7 +360,7 @@
       "redistribution": "unclear",
       "status": "rejected",
       "ingested": false,
-      "evidence": "Hub details read on 2026-12-13.",
+      "evidence": "Hub details read on 2026-12-13. Phase 3.7 (read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md)): card YAML says mit, card text says 'For research and educational use only'; no source stated; its company_id field is described as a Capital IQ identifier; discussion #3 asks whether the transcripts came from Capital IQ (no answer). One parquet file of 1.82 GB.",
       "decision": "Rejected: call transcripts are normally produced and sold by commercial providers, and an uploader's tag cannot license them. Earnings information will come from 8-K filings instead."
     },
     "sp500_pit_benchmark": {
@@ -526,6 +528,91 @@
       "evidence": "Same reuse statement as sec_edgar. Not downloaded: about 0.6 GB for 2016 to 2018 (estimate from the listed quarterly file sizes).",
       "decision": "Candidate for linking more former index members to a CIK (instance documents carry the ticker). Low priority: the gain is 54 tickers at most.",
       "gaps": "Covers only filings with XBRL financial statements."
+    },
+    "fiqa_2018_task1": {
+      "title": "FiQA 2018 Task 1: aspect-based sentiment of headlines and microblogs",
+      "kind": "dataset",
+      "url": "https://sites.google.com/view/fiqa/",
+      "licence": "None stated",
+      "provenance": "529 headlines and 774 microblog posts, manually annotated (Maia et al., WWW'18 Companion); the platforms are not named.",
+      "training": "unclear",
+      "redistribution": "unclear",
+      "status": "rejected",
+      "ingested": false,
+      "evidence": "Challenge site and paper, read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md). The Task 1 sections carry no terms of use.",
+      "decision": "Rejected: no stated terms and undisclosed sources (microblogs are likely X/StockTwits content). Sentiment labels are not needed for the grounded tasks of this phase."
+    },
+    "fiqa_2018_task2": {
+      "title": "FiQA 2018 Task 2: opinion-based question answering over financial posts",
+      "kind": "dataset",
+      "url": "https://sites.google.com/view/fiqa/",
+      "licence": "Challenge terms: 'available only for non-commercial use'; posts CC BY-SA 2.5/3.0 (StackExchange)",
+      "provenance": "17,110 training and 531 test question-answer pairs crawled from StackExchange (Investment), 2009-2017 (Maia et al., WWW'18 Companion).",
+      "training": "research_only",
+      "redistribution": "share_alike",
+      "status": "restricted",
+      "allowed_purposes": [
+        "evaluation"
+      ],
+      "ingested": false,
+      "evidence": "Challenge site (Task 2 terms: 'The training data is available only for non-commercial use.') and paper, read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md). The BeIR/fiqa copy's cc-by-sa-4.0 tag is the same blanket tag BeIR puts on every card, including sets the BEIR paper itself calls non-commercial, and BEIR's paper says FiQA's licence is not reported.",
+      "decision": "Research only and not downloaded: answers are forum opinions without figures to verify, so they do not fit grounded financial tasks. If used, only as a retrieval evaluation, never redistributed, with StackExchange author credit."
+    },
+    "fingpt_headline": {
+      "title": "FinGPT/fingpt-headline (gold commodity news headlines)",
+      "kind": "dataset",
+      "url": "https://huggingface.co/datasets/FinGPT/fingpt-headline",
+      "licence": "None stated (upstream Kaggle dataset: CC-BY-NC-ND-4.0)",
+      "provenance": "11,412 gold-market headlines, each turned into 9 yes/no questions (82,161 train / 20,547 test rows), from the Kaggle set 'Sentiment Analysis of Commodity News (Gold)' (Sinha and Khandait), headlines scraped from Reuters, Bloomberg, Kitco and others.",
+      "training": "prohibited",
+      "redistribution": "prohibited",
+      "status": "rejected",
+      "ingested": false,
+      "evidence": "Hub card commit 96e7f0d (no licence); FinGPT's notebook reads gold-dataset-sinha-khandait.csv; Kaggle lists that file as the only file of ankurzing/sentiment-analysis-in-commodity-market-gold, licensed 'Attribution-NonCommercial-NoDerivatives 4.0 International'; read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md).",
+      "decision": "Rejected: the upstream licence forbids derivatives (a reformatted question set is one), the headlines belong to news publishers, the test split is just the last 20% of rows, and FinGPT's build code reads the wrong column for one label."
+    },
+    "fintabnet": {
+      "title": "FinTabNet (IBM): tables from S&P 500 annual reports",
+      "kind": "dataset",
+      "url": "https://developer.ibm.com/exchanges/data/all/fintabnet/",
+      "licence": "CDLA-Permissive-1.0",
+      "provenance": "89,646 pages and 112,887 tables from public annual reports of S&P 500 companies (16 GB, version 1.0.0, November 2020); the source of FinQA's pages.",
+      "training": "allowed",
+      "redistribution": "attribution",
+      "status": "reference",
+      "ingested": false,
+      "evidence": "Archived IBM data-exchange page of 2022-01-25 (the live page says the exchange is deprecated), read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md). Section 3.4: no obligations on the use of results; section 4.1: IBM promises only reasonable care that it could publish the data.",
+      "decision": "Recorded as the upstream of FinQA, not a data source: 16 GB of page images and tables, and FinQA already carries the pages it needs."
+    },
+    "earnings_call_transcript_sites": {
+      "title": "Earnings-call transcripts on Seeking Alpha, The Motley Fool and subscription vendors",
+      "kind": "service",
+      "url": "https://seekingalpha.com/page/terms-of-use",
+      "licence": "Site terms: personal, non-commercial use; no scraping or data mining (vendors: paid subscriptions)",
+      "provenance": "Transcripts produced by the sites or by LSEG, FactSet and S&P Capital IQ.",
+      "training": "prohibited",
+      "redistribution": "prohibited",
+      "status": "rejected",
+      "ingested": false,
+      "evidence": "Seeking Alpha terms (updated 2021-05-02): 'solely for your personal, non-commercial use', scraping and 'data mine' banned; Motley Fool terms (2026-01-29): 'personal, non-commercial use', 'may not republish'; read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md).",
+      "decision": "Rejected. Calls enter the lab only when a company files the transcript itself as an 8-K exhibit (SEC terms), which is rare."
+    },
+    "rev_earnings_calls": {
+      "title": "Rev Earnings-21 and Earnings-22 (speech-recognition test sets of earnings calls)",
+      "kind": "dataset",
+      "url": "https://github.com/revdotcom/speech-datasets",
+      "licence": "CC-BY-SA-4.0",
+      "provenance": "44 and 125 earnings calls with human transcripts, published by Rev for speech-recognition research.",
+      "training": "allowed",
+      "redistribution": "share_alike",
+      "status": "approved",
+      "pipelines": [
+        "evaluation"
+      ],
+      "ingested": false,
+      "evidence": "Repository README: transcripts 'licensed under a Creative Commons Attribution-ShareAlike 4.0'; read 2026-12-19/20 for the Phase 3.7 licensing audit (docs/data/LICENSING_AUDIT.md).",
+      "decision": "Deferred: the only openly licensed call transcripts found, but only 169 calls, and share-alike terms would pass to any dataset built from them. Not downloaded.",
+      "deferred": "terms and value: 169 calls only, and CC BY-SA would pass to every dataset built from them"
     }
   }
 }

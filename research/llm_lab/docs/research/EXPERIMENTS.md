@@ -44,6 +44,12 @@ How to read it:
 | [E24](#e24-are-sec-acceptance-times-utc) | Are SEC acceptance times UTC? | finding |
 | [E25](#e25-robustness-variants-of-the-benchmark) | Robustness variants of the benchmark | finding |
 | [E26](#e26-is-the-benchmark-in-the-training-data) | Is the benchmark in the training data? | finding |
+| [E27](#e27-the-revenue-rules-against-the-income-statements) | The revenue rules against the income statements | finding: neither rule is reliable |
+| [E28](#e28-how-much-of-each-selection-split-is-already-in-training) | How much of each selection split is already in training? | finding |
+| [E29](#e29-do-the-human-written-references-pass-the-grounding-check) | Do the human-written references pass the grounding check? | finding |
+| [E30](#e30-reward-v2-against-reward-v1-on-corrupted-answers) | Reward v2 against reward v1 on corrupted answers | positive |
+| [E31](#e31-the-deterministic-layer-in-16-real-world-situations) | The deterministic layer in 16 real-world situations | finding |
+| [E32](#e32-the-phase-4-smoke-test) | The Phase 4 smoke test | positive (mechanics only) |
 
 ---
 
@@ -430,16 +436,18 @@ is in [docs/evaluation/](../evaluation/).
 - **Result.**
   - 26,480 annual 10-K groups (company, period, filing); 3,960 carry several revenue tags, and 2,544 of
     those disagree (154 companies).
-  - In 364 groups, `Revenues` exists but another tag is larger:
-    - 211 contract revenue (median ratio 1.073);
-    - 98 SalesRevenueNet where `Revenues` was tagged 0.0;
-    - 43 including assessed tax;
+  - In 340 groups, `Revenues` exists but another tag is larger. This is corrected in Phase 3.7: Phase 3.6
+    reported 364, from a query that was not kept.
+    - 199 contract revenue excluding tax (median ratio 1.064 where `Revenues` > 0);
+    - 98 SalesRevenueNet, 48 of them where `Revenues` was tagged 0.0;
+    - 31 including assessed tax;
     - 12 net of interest.
   - AvalonBay 2024: rent 2,906,676,000 + fees 7,081,000 = total 2,913,757,000 exactly. QMB-022's conflict
     comes from the lab folding two tags into one name.
   - Net income needs no change: a fixed tag order (parent's figure first) is applied.
 - **Verdict.** Finding. A rule is proposed for the next dataset version (`Revenues` when positive, else
-  agreement, else conflict). The frozen datasets are unchanged. Eight data-quality scenarios
+  agreement, else conflict). E27 tested it against the income statements. The frozen datasets are
+  unchanged. Eight data-quality scenarios
   (QMB-DQ01 to DQ08) test the distinction and the timing.
 - **Details:** [FINANCIAL_DATA_QUALITY.md](../evaluation/FINANCIAL_DATA_QUALITY.md).
 
@@ -450,10 +458,13 @@ is in [docs/evaluation/](../evaluation/).
   hypothesis predicts the filing date.
 - **Result.**
   - Of 7,235 10-Ks:
-    - read as UTC, the filing date is predicted exactly for 7,046 (97.4%);
-    - read as New York time, for 2,171 (30.0%).
-  - Of the 189 misses under UTC, 111 predict a date earlier than the real one, as weekends and holidays do.
-  - The reference build's check over all 129,119 filings: 128,766 consistent under UTC.
+    - read as UTC, the filing date is predicted exactly for 7,155 (98.9%);
+    - read as New York time, for 2,266 (31.3%).
+  - These counts were corrected in Phase 3.7 (`data/quality.py`; weekends skipped, holidays unknown).
+    Phase 3.6 reported 7,046 and 2,171, from a query that was not kept and that neither variant reproduces.
+    Its analysis of 189 misses is withdrawn with them.
+  - The reference build's check over all 129,124 filings: 128,771 consistent under UTC, 353 not. This is
+    corrected from "128,766 of 129,119", which matches neither reference receipt.
 - **Verdict.** Finding: UTC. PepsiCo's fiscal 2019 10-K was accepted at 11:09:23 UTC on 2020-02-13. A
   question asked at 11:00 that day must get the fiscal 2018 figure (64,661), and one asked at 12:00 the
   fiscal 2019 figure (67,161).
@@ -500,6 +511,133 @@ is in [docs/evaluation/](../evaluation/).
   be left out of checkpoint selection, or selection should be reported with and without them.
 - **Reproduce.** `research.llm_lab.bench.contamination`.
 
+## Phase 3.7: data quality, instructions and rewards
+
+No model was trained in Phase 3.7 except the 43 update steps of the smoke test (E32). There was no
+fine-tuning and no reinforcement learning. "Held out" in E29 and E30 means held out from the rule-writing,
+on train and development splits: no sealed test split was opened. The protocol: a set used to write or fix
+a rule is reported as tuning or "seen". Each held-out first pass is archived as measured, with its misses classified, before any
+fix. Results are under `artifacts/eval/phase_3_7/`. The overview is in
+[PHASE_3_7_RESULTS.md](../evaluation/PHASE_3_7_RESULTS.md).
+
+### E27. The revenue rules against the income statements
+
+- **Question.** Where "largest tag" (v1) and "`Revenues` first" (the E23 proposal) disagree, which one
+  matches the revenue line the company presented?
+- **Design.** The 420 groups where the rules give different figures, and 4 control groups where they agree.
+  The rendered statements of their 215 filings (435 public files from SEC EDGAR, 38.1 MB) gave an income
+  statement for 194.
+- **Result.**
+  - **`Revenues` smaller than another tag.** Of 212 confirmed groups, "largest" was right in 79 and
+    "`Revenues` first" in 133.
+  - **No `Revenues` tag, other tags disagreeing.** "Largest" was right in 50 of 57 confirmed groups, and
+    the proposal abstained in all 57.
+  - **Only tag `Revenues` = 0.** In 6 confirmed groups the statement shows 0: "largest" was right, and the
+    proposal abstained.
+  - **Controls.** All 4 were confirmed.
+  - **Not settled.** 76 groups were settled by no statement, and 69 by a convention (sales shown with and
+    without excise taxes).
+- **Verdict.** Finding: neither rule is reliable. Corrections v1 (a separate table; v1 unchanged) records
+  the presented figure instead:
+  - 26,060 groups where the rules agree;
+  - 275 that use the presented total;
+  - 69 that use the line net of excise taxes;
+  - 76 conflicts with no figure.
+
+  It differs from v1 in 285 groups, and flags 1,381 facts.
+- **Details:** [FINANCIAL_DATA_QUALITY.md](../evaluation/FINANCIAL_DATA_QUALITY.md), Section 1a.
+
+### E28. How much of each selection split is already in training?
+
+- **Question.** Beyond E26's search for the benchmark, how much dev text is a near duplicate of training
+  text, and what links the QA splits?
+- **Design.** Every 13-word run of every non-sealed split is hashed. A text whose runs are at least half in
+  train is a near duplicate. QA records are re-assigned by the split function.
+- **Result.**
+  - **Pretraining.** 933 of 5,492 dev chunks and 383 of 4,765 val chunks are near duplicates of 2016–2018
+    text (10-K boilerplate), with no company in common. The val_seen split shares 0.540 of its runs by
+    design.
+  - **SFT.** 46 SFT dev passages are mostly inside the pretraining train text.
+  - **QA splits.** No company or report page is shared between SFT train, SFT dev and RL train. All 1,644
+    ConvFinQA pages sit with their FinQA parent.
+  - **Future leakage.** 0 of 388,488 factor rows are known after their date.
+- **Verdict.** Finding. These are left out of checkpoint selection, not deleted:
+  - 2 companies and 933 chunks in pretraining dev;
+  - 347 QA dev records.
+- **Details:** [CONTAMINATION_AUDIT.md](../data/CONTAMINATION_AUDIT.md).
+
+### E29. Do the human-written references pass the grounding check?
+
+- **Question.** Converted to the instruction format, how many FinQA, ConvFinQA and TAT-QA reference answers
+  does the deterministic grounding check refuse, and how many of those refusals are its own errors?
+- **Design.** The first pass ran on 27,418 references. Every 40th train record (608) was used to tune the
+  rules; the other 26,810 were held out. All 108 rejections were classified before any rule changed.
+- **Result.**
+  - **First pass, held out.** 64 false rejections in 26,810 (0.239%).
+  - **After the fixes.** 46 references are rejected. Compared by id, they are exactly the 46 first-pass
+    rejections not classed as a fixed verifier defect:
+    - 40 computed figures with no calculation shown;
+    - 1 limitation (a scale given only in a table header);
+    - 1 kept strict ("price target");
+    - 1 ambiguous sign;
+    - 3 other correct refusals.
+  - **The 64, reconciled.** 62 were verifier defects, fixed since. 2 remain: the table-header scale (TAT-QA
+    train) and the quoted "price target" (TAT-QA dev). They are 2 of the 27,418 references (0.007%), on
+    records already read, so this is not a held-out rate.
+  - **The references themselves.** 42 of 24,312 train references (0.17%) and 4 of 3,106 dev references
+    (0.13%) have a violation.
+- **Verdict.** Finding. 24,270 train and 3,102 dev records are valid. The figures after the fixes are no
+  longer held out.
+- **Details:** [INSTRUCTION_DESIGN.md](../data/INSTRUCTION_DESIGN.md).
+
+### E30. Reward v2 against reward v1 on corrupted answers
+
+- **Question.** Does a reward with independent components and gates refuse wrong answers that the Phase 3
+  reward accepts, without refusing correct ones?
+- **Baseline.** Reward v1 (`eval/verifiable.py`), scored on the same outputs.
+- **Design.** Each reference is changed one way at a time: 20 corruptions (19 on the RL tasks, which have
+  no unanswerable question) and 5 correct variants. False acceptance and false rejection are counted
+  separately. Seven cheap policies are scored.
+- **Result.**
+
+  | Set | Status | Corrupted / correct | False acceptance, v1 → v2 | False rejection, v1 → v2 |
+  |---|---|---|---|---|
+  | RL dev, first pass | held out | 36,188 / 8,111 | 88.03% → 0.0718% | 0% → 0.3575% |
+  | RL train, first pass | held out (after the RL dev fixes) | 80,974 / 18,149 | 88.30% → **0.0346%** | 0% → **0%** |
+  | RL train, after one more fix | seen | 81,408 / 18,149 | 88.36% → 0% | 0% → 0% |
+
+  The RL train misses were 28 invented causes, whose words were on the page but in different sentences.
+  On RL train, the reference earns 1.0 under v2. The right answer with no work earns −0.228 (v1: 0.555).
+  The answer written as the program earns −0.182 (v1: 0.748).
+- **Verdict.** Positive. v2 closes the holes v1 leaves open. The rates cover generated corruptions, not a
+  model's errors. No held-out set remains for the current rules, and no RL was run.
+- **Details:** [REWARD_ENGINEERING.md](../evaluation/REWARD_ENGINEERING.md).
+
+### E31. The deterministic layer in 16 real-world situations
+
+- **Question.** Do the briefing renderer, the grounding check and the reward handle the situations the
+  brief names? These include an earnings beat with a guidance cut, splits, restatements, stale or missing
+  prices, conflicting sources, injected instructions and unanswerable questions.
+- **Result.** 14 of 14 synthetic briefing fixtures pass. 16 of 16 scenarios pass, with 49 checks. Each
+  scenario lists what is specification only: model behaviour in all 16, live data in 15, and in some a gap
+  of its own (currency conversion, the text of an amendment, injections outside the known patterns).
+- **Verdict.** Finding about the layer, not a model: no fine-tuned model exists.
+- **Details:** [BRIEFING_SCHEMA.md](../data/BRIEFING_SCHEMA.md), `artifacts/eval/phase_3_7/scenarios/`.
+
+### E32. The Phase 4 smoke test
+
+- **Question.** Does the chosen Phase 4 setup run end to end on the real pretraining text? The setup is the
+  nano shape, BPE-4096, T = 2,048, fused attention and 8,192 tokens per update.
+- **Result.** All checks passed in 43 updates:
+  - first loss 8.3504, against the predicted 8.3434;
+  - all losses and gradient norms finite;
+  - resume in a new process within 4.77 × 10⁻⁷;
+  - a one-batch loss from 8.3472 to 6.9101;
+  - 187 of 187 prompts fit, the longest at 1,635 tokens.
+- **Verdict.** Positive for the mechanics only. No model worth evaluating was trained. The speed
+  (15,286 tokens/s) was measured while the machine slept on battery, so it must be re-timed before the run.
+- **Details:** [PHASE_4_READINESS.md](../evaluation/PHASE_4_READINESS.md).
+
 ---
 
 ## What has been built and counted
@@ -508,15 +646,17 @@ These are inventory figures, not experiments. They are printed by `research.llm_
 
 | Item | Count |
 |---|---|
-| Downloads | 4.08 GB in 31 files from 9 approved sources |
+| Downloads | 4.12 GB in 466 files from 9 approved sources (Phase 3.7 added 435 SEC statement files, 38.1 MB) |
 | Reference tables | 664 companies, 129,124 filings, 123,432 dated events, 2,230,035 statement figures, 36,257 macro observations |
 | Pretraining text | 369.6 MB training, with development, two validation and one sealed test split |
 | Instruction records | 24,312 training, 3,106 development, 3,375 sealed test |
+| Instruction format (Phase 3.7) | pilot of 100 records (94 real, 6 synthetic); 24,270 training and 3,102 development records converted and valid |
+| Corrections and exclusions (Phase 3.7) | 26,480 revenue groups resolved, 1,381 facts flagged; 2 companies, 933 pretraining chunks and 347 QA records left out of selection |
 | Reward tasks | 4,731 training, 2,153 development, 2,409 sealed test |
 | Factor panel | 388,488 values over 131 month-end dates |
 | Knowledge graph | 1,793 nodes, 124,761 edges |
-| Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1); 8 data-quality scenarios and 151 robustness variants (Phase 3.6) |
-| Automated tests | 673 |
+| Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1); 8 data-quality scenarios and 151 robustness variants (Phase 3.6); 14 briefing fixtures and 16 real-world scenarios (Phase 3.7) |
+| Automated tests | 857 (673 at the end of Phase 3.6) |
 
 ## Not yet run
 

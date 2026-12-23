@@ -41,3 +41,8 @@ def test_headlines_for_every_receipt_shape():
     assert inventory.headline({"tasks": {"train": {"total": 7}}}) == "train 7"
     assert inventory.headline({"factor_values": {"rows": 9}, "dates": {"count": 3}}) == "factor_values 9 rows over 3 dates"
     assert inventory.headline({}) == "no counts in the receipt"
+    # the Phase 3.7 shapes: one total, a conversion, a corrections table, and lists of ids
+    assert inventory.headline({"records": 100}) == "records 100"
+    assert inventory.headline({"stats": {"train": {"records": 10, "valid": 9}}}) == "train 9 of 10 valid"
+    assert inventory.headline({"revenue_groups": 26480, "fact_flags": {"a": 84, "b": 549}}) == "revenue_groups 26,480, fact flags 633"
+    assert inventory.headline({"counts": {"pretrain_dev_ciks": 2, "qa_dev_ids": 347}}) == "pretrain_dev_ciks 2, qa_dev_ids 347"

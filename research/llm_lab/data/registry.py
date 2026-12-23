@@ -139,6 +139,34 @@ def licence_summary(source_ids: list[str], *, reg: dict | None = None) -> dict:
     }
 
 
+# The Phase 3.7 decision matrix: one class per entry, derived from its fields so the audit document cannot drift
+# from the registry (tests/test_data_sources.py checks every row of docs/data/LICENSING_AUDIT.md against it).
+DECISIONS = ("ALREADY_AVAILABLE", "APPROVED", "RESEARCH_ONLY", "DEFERRED", "REJECTED", "NOT_A_DATA_SOURCE")
+
+
+def decision(entry: dict) -> str:
+    """
+    ALREADY_AVAILABLE   cleared, and already downloaded and processed (its training field still applies: TAT-QA
+                        is here and research_only)
+    APPROVED            cleared for the purposes its fields allow, not downloaded, nothing blocking
+    RESEARCH_ONLY       non-commercial research or evaluation only (status restricted)
+    DEFERRED            waiting on something: the user (a key, a payment, a decision: needs_user), or a reason in
+                        the entry's 'deferred' field (a size over the ask-first line, terms that bind derived data)
+    REJECTED            terms, provenance or access rule it out; never fetched
+    NOT_A_DATA_SOURCE   a framework, model or upstream studied for its method (status reference)
+    """
+    status = entry["status"]
+    if status == "reference":
+        return "NOT_A_DATA_SOURCE"
+    if status == "rejected":
+        return "REJECTED"
+    if status == "restricted":
+        return "RESEARCH_ONLY"
+    if status == "needs_user" or entry.get("deferred"):
+        return "DEFERRED"
+    return "ALREADY_AVAILABLE" if entry.get("ingested") else "APPROVED"
+
+
 def table(reg: dict | None = None) -> str:
     reg = reg or load()
     rows = [("id", "status", "training", "redistribution", "licence")]

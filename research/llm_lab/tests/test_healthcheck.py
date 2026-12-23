@@ -1,5 +1,5 @@
 """
-Tests for the Phase 3.6 healthcheck (research/llm_lab/healthcheck.py).
+Tests for the healthcheck (research/llm_lab/healthcheck.py), Phase 3.6 rows and the Phase 3.7 additions.
 
     .venv-research/bin/python -m pytest research/llm_lab/tests/test_healthcheck.py
 """
@@ -75,3 +75,81 @@ def test_the_exit_code_is_one_only_when_something_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(hc, "CHECKS", [("a", "broken", lambda: ("FAIL", "no", {}))])
     assert hc.main(["--save", str(tmp_path / "h.json")]) == 1
     assert json.loads((tmp_path / "h.json").read_text())["checks"][0]["status"] == "FAIL"
+
+
+def test_phase_3_7_rows_are_not_tested_without_their_measurements(tmp_path, monkeypatch):
+    monkeypatch.setattr(hc, "EVAL37", tmp_path)
+    for fn in (hc.reward_v2, hc.smoke_test, hc.audits):
+        assert fn()[0] == "NOT TESTED"
+
+
+def test_reward_v2_row_warns_when_the_held_out_rates_miss_their_limits(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(hc, "EVAL37", tmp_path)
+    (tmp_path / "reward" / "first_pass_train").mkdir(parents=True)
+    def save(far, frr):
+        summary = {"outputs": 100, "false_acceptance": {"v1": 0.8, "v2": far}, "false_rejection": {"v1": 0.0, "v2": frr}}
+        (tmp_path / "reward" / "first_pass_train" / "rl_train_held_out.json").write_text(json.dumps({"summary": summary}))
+    save(0.004, 0.01)
+    assert hc.reward_v2()[0] == "PASS"
+    save(0.05, 0.01)
+    assert hc.reward_v2()[0] == "WARNING"
+    later = {"outputs": 100, "false_acceptance": {"v1": 0.8, "v2": 0.0}, "false_rejection": {"v1": 0.0, "v2": 0.0}}
+    (tmp_path / "reward" / "report.json").write_text(json.dumps({"sets": {"rl_train_seen": {"summary": later}}}))
+    status, detail, _ = hc.reward_v2()
+    assert status == "WARNING" and "no longer held out" in detail          # a re-run after a fix cannot replace the held-out figure
+
+
+def test_a_pretraining_dev_split_is_not_a_train_split(tmp_path, monkeypatch):
+    """'pretrain dev' contains the letters 'train': a substring test failed the audit for bench pages that sit in dev, by design."""
+    import json
+    monkeypatch.setattr(hc, "EVAL37", tmp_path)
+    for name in ("quality", "leakage"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "quality" / "quality.json").write_text("{}")
+    def save(records, overlap):
+        (tmp_path / "leakage" / "leakage.json").write_text(json.dumps({
+            "qa": {"company_overlap": overlap}, "future": {"quant_rows_known_after_their_date": 0},
+            "bench": {"company_records": records}}))
+    save({"QMB-002": {"pretrain dev": 68}, "QMB-016": {"sft dev": 283, "rl dev": 283}}, {"sft_dev & sft_train": 0, "rl_dev & sft_dev": 10})
+    assert hc.audits()[0] == "PASS"
+    save({"QMB-002": {"pretrain train": 3}}, {"sft_dev & sft_train": 0})
+    assert hc.audits()[0] == "FAIL"
+    save({}, {"rl_train & sft_dev": 2})
+    assert hc.audits()[0] == "FAIL"
+
+
+def test_reward_rates_are_counted_not_read_from_the_rounded_summary(tmp_path, monkeypatch):
+    """The summary stores 28 of 80,974 as 0.0003; printed as a rate that reads 0.030%, not the measured 0.0346%."""
+    import json
+    monkeypatch.setattr(hc, "EVAL37", tmp_path)
+    (tmp_path / "reward" / "first_pass_train").mkdir(parents=True)
+    cases = {"unsupported_cause": {"kind": "corruption", "n": 80_974, "v1_accepted": 71_502, "v2_accepted": 28},
+             "reference": {"kind": "reference", "n": 18_149, "v1_accepted": 18_149, "v2_accepted": 18_149}}
+    summary = {"outputs": 99_123, "false_acceptance": {"v1": 0.883, "v2": 0.0003}, "false_rejection": {"v1": 0.0, "v2": 0.0},
+               "cases": cases}
+    (tmp_path / "reward" / "first_pass_train" / "rl_train_held_out.json").write_text(json.dumps({"summary": summary}))
+    status, detail, data = hc.reward_v2()
+    assert status == "PASS" and "28 (0.0346%)" in detail and "71,502 of 80,974 (88.30%)" in detail
+    assert abs(data["false_acceptance"]["v2"] - 28 / 80_974) < 1e-12
+
+
+def test_the_validator_row_counts_fixed_and_remaining_false_rejections_from_the_rows(tmp_path, monkeypatch):
+    """'Fixed since' must not hide the false rejections that remain; a tuning-sample row is not held out."""
+    import json
+    monkeypatch.setattr(hc, "EVAL37", tmp_path)
+    (tmp_path / "convert").mkdir()
+    rows = [{"class": "verifier defect fixed: a", "now": None, "tuning_sample": False},
+            {"class": "verifier defect fixed: b", "now": None, "tuning_sample": False},
+            {"class": "verifier limitation: c", "now": "unsupported_number", "tuning_sample": False},
+            {"class": "correct: d", "now": "unsupported_number", "tuning_sample": False},
+            {"class": "verifier defect fixed: e", "now": None, "tuning_sample": True}]
+    def write(false_rejections):
+        held = {"records": 1_000, "verifier false rejection": false_rejections, "verifier_false_rejection_rate": 0.003}
+        (tmp_path / "convert" / "first_pass_rejections.json").write_text(json.dumps({"summary": {"held out": held}, "rows": rows}))
+    write(3)
+    status, detail, _ = hc.validator()
+    assert status == "PASS" and "falsely rejected 3 (0.30%)" in detail and "2 fixed since, 1 remains (verifier limitation)" in detail
+    write(4)
+    status, detail, _ = hc.validator()
+    assert status == "WARNING" and "the rows hold 3 false rejections, the summary 4" in detail

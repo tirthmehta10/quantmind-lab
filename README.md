@@ -44,7 +44,7 @@ as its successes. **Development is ongoing: more models and experiments will be 
 
 | Part | Where | What it is |
 |---|---|---|
-| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, a financial evaluation benchmark, evaluation tools and every recorded experiment. 673 automated tests. |
+| **Research lab** | [`research/llm_lab/`](research/llm_lab/) | Tokenizers, a GPT written from scratch, a financial data platform, four training datasets, a knowledge graph, a financial evaluation benchmark, a grounding check and a reward tested on corrupted answers, evaluation tools and every recorded experiment. 857 automated tests. |
 | **Market intelligence bot** | repository root; guide in [`docs/WHATSAPP_BOT.md`](docs/WHATSAPP_BOT.md) | A WhatsApp bot that posts three market updates on each US trading day and answers questions in one group. Today it works from live market-data tools and a hosted language model. It is where a locally trained model will be deployed once one has passed evaluation. |
 
 The two parts are isolated. The bot never imports the lab and never installs its machine-learning
@@ -53,7 +53,7 @@ libraries. Tests enforce both rules.
 ## Development status
 
 **Active research and development.** The lists below were checked against the repository on
-18 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
+21 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
 result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 
 ### Completed
@@ -68,17 +68,18 @@ result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 | SEC EDGAR ingestion | `data/sources/sec_edgar.py`, `data/ingest.py`: rate-limited and cached; new data is collected, staged, verified and only then promoted. 129,124 filings, 123,432 dated events and 2.23 million statement figures for 664 companies of the historical S&P 500. Run by hand so far, not yet on a daily schedule |
 | Financial knowledge graph | `graph/kg.py`: 1,793 nodes and 124,761 edges, each edge with its evidence and two dates. Supplier, customer and competitor edges are deliberately empty until an extraction step can quote its evidence; [guide](research/llm_lab/docs/guides/financial_knowledge_graph.md) |
 | Financial instruction datasets | `data/build_sft.py`: 24,312 training, 3,106 development and 3,375 sealed test records, each with a program that was executed and checked |
-| Verifiable reinforcement learning task datasets | `data/build_rl.py`, `eval/verifiable.py`: 4,731 training, 2,153 development and 2,409 sealed test tasks that a program can score. These are datasets and a reward function; no reinforcement learning has been run |
+| Verifiable reinforcement learning task datasets | `data/build_rl.py`, `eval/verifiable.py`: 4,731 training, 2,153 development and 2,409 sealed test tasks that a program can score. These are datasets and two reward functions (v2 from Phase 3.7); no reinforcement learning has been run |
 | Controlled dataset scaling experiments | `training/scaling_study.py`: 100 KB to 100 MB of text, two tokenizers, two model sizes, with follow-up runs |
 | Reproducible model evaluation | `eval/`: bits per byte, paired bootstrap intervals over companies, fixed seeds, every setting in `configs/` |
 | Financial answer benchmark (Phase 3.5) | `bench/`: QuantMind Bench 0.1, 28 scenarios on real SEC and BLS data (one labelled synthetic fixture). Keys are recomputed independently; the verifier scores answer, evidence, calculation and format, names each failure, and judges 435 of 435 planted answers correctly; an interactive terminal shows question, inputs, expected answer and verdicts; [learning guide](research/llm_lab/docs/evaluation/LEARNING_GUIDE.md) |
 | Diagnosis, repair and evaluation integrity (Phase 3.6) | `bench/context.py`: a prompt that does not fit a model's window is blocked before generation and counted, never silently cut; `bench/verify.py`: a strict verifier (0.2) that refuses grader attacks version 0.1 accepted, 705 of 705 on its own test; `training/checkpointing.py`: resumable checkpoints; `training/long_context.py`: memory and speed measured up to 2,048 tokens; `bench/robustness.py`, `bench/contamination.py`, `hybrid.py`, `healthcheck.py`; [root cause](research/llm_lab/docs/evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md), [Phase 4 readiness](research/llm_lab/docs/evaluation/PHASE_4_READINESS.md) |
+| Data quality, instructions and rewards (Phase 3.7) | `data/audit.py`, `data/quality.py`, `data/leakage.py`: an inventory and a licence decision for every data item, the revenue rules tested against 194 income statements with a versioned corrections table, and a contamination audit; `data/instruct.py`: an instruction format with 13 tasks, a 100-record pilot and 27,372 converted records; `eval/grounding.py`, `eval/reward_v2.py`: a grounding check, and a reward that accepts 0.0346% to 0.0718% of held-out corrupted answers where the earlier reward accepts 88%; `briefing.py`, `eval/scenarios.py`, `training/pretrain.py` and its smoke test; [results](research/llm_lab/docs/evaluation/PHASE_3_7_RESULTS.md), [nine learning guides](research/llm_lab/docs/guides/) |
 
 ### In progress
 
 | Work | State today |
 |---|---|
-| Extended financial GPT pretraining | The first extended runs are recorded (24,000 steps on 10 MB and on 100 MB of filings). Next is a 72,000-step run on 100 MB with saved checkpoints. The target is the n-gram baseline's 0.954 bits per byte |
+| Extended financial GPT pretraining | The first extended runs are recorded (24,000 steps on 10 MB and on 100 MB of filings). Phase 3.7 built the driver for a 2,048-token window, and its smoke test passed. Next, once the owner approves it and the speed is re-timed on mains power: one pass of the nano GPT over the 27.5 M tokens on disk. The target is the n-gram baseline's 0.954 bits per byte |
 | Historical stock price ingestion | **Blocked on a licensed source.** Eight providers were reviewed. The table contracts and the label code exist and are tested on synthetic prices. No price data has been collected |
 | Point-in-time quantitative training datasets | The factor panel is built: 388,488 values over 131 month-end dates, from statement figures and macro series. Return labels and price-based factors wait for prices |
 
@@ -87,12 +88,12 @@ result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 | Work | Notes |
 |---|---|
 | Pretrained financial model benchmarking | Next step of Phase 4: score one small open pretrained model on our validation text as an outside reference. Not started |
-| Financial LoRA fine-tuning | With MLX on Apple silicon; the base model is scored first so the gain is measured |
+| Financial LoRA fine-tuning | With MLX on Apple silicon, on the Phase 3.7 instruction format; the base model is scored first so the gain is measured |
 | LightGBM and XGBoost | Gradient-boosted trees on the factor panel; they must beat the best single factor |
 | ARIMA and LSTM forecasting | Each model must beat the one before it on identical walk-forward folds |
 | Financial sentiment intelligence | Held back by licences: no news dataset we reviewed may be used. The first candidate text is 8-K press releases from the SEC |
 | Market regime detection | Rules, a hidden Markov model and volatility clustering; a label may use past data only |
-| GRPO reinforcement learning | On the verifiable reward tasks, after a supervised baseline exists |
+| GRPO reinforcement learning | On the verifiable reward tasks, after a supervised baseline exists, with reward v2 once its rules pass a fresh held-out set |
 | PPO-based market simulation | A research-only simulator with costs and slippage; starts only when prices and reproducible supervised baselines exist |
 | Portfolio risk optimization | Volatility, correlation, drawdown and concentration first, then allocation under limits |
 | Local financial LLM deployment | Quantised local inference, measured for speed and accuracy |
@@ -107,7 +108,8 @@ Scores are on text the model did not train on. From the scaling study onwards th
 byte** (lower is better; it does not depend on the tokenizer), measured on annual-report text from
 companies that were never in the training set, in a later year. Intervals are 95% bootstrap intervals over
 companies. The n-gram is a Kneser-Ney count model, the classical baseline a neural language model has to
-beat.
+beat. In the Phase 3.7 rows, "held out" means not read while the check's rules were written or fixed. Those
+sets are training and development splits: the sealed test sets have not been opened.
 
 | Experiment | Result | Reading |
 |---|---|---|
@@ -125,7 +127,11 @@ beat.
 | Why every checkpoint gave one answer (Phase 3.6) | All 28 prompts end with the same 64 characters; the 64-token models were given 1 distinct input for 28 questions | **Finding.** Silent truncation, not a model property. Prompts that do not fit are now blocked and reported as `context_overflow` |
 | Attacks on the verifier 0.1 (Phase 3.6) | A note to the grader passed 28 of 28; a wrong answer line before the right one 22 of 22; the strict verifier refuses all 298 attack cases and still passes 90 legitimate variants | **Finding.** The strict verifier is now the headline score and the future reward; 0.1 is kept so old results reproduce |
 | Training at a 2,048-token window on this laptop (Phase 3.6) | nano GPT: 1.2 GB after the forward pass, 38,815 tokens/s with fused attention and dropout 0; the 6.9 M model fits only with dropout 0 or gradient checkpointing | **Finding.** A window that holds every benchmark prompt is affordable; short runs, so sustained speed is still to be measured |
-| Revenue concept mapping (Phase 3.6) | "Largest tag wins" passes over the `Revenues` tag in 364 of 26,480 filing groups | **Finding.** A proposed rule for the next dataset version; the frozen datasets are unchanged |
+| Revenue concept mapping (Phase 3.6, corrected in 3.7) | "Largest tag wins" passes over the `Revenues` tag in 340 of 26,480 filing groups (first reported as 364) | **Finding.** Against 194 income statements neither rule is reliable; a corrections table records the presented figure, and the frozen datasets are unchanged |
+| Contamination audit (Phase 3.7) | 933 of 5,492 pretraining dev chunks are near duplicates of training text, with no company shared; 0 of 388,488 factor rows are known after their date | **Finding.** These chunks, 2 bench companies and 347 QA dev records are left out of checkpoint selection |
+| Grounding of human-written references (Phase 3.7) | Held-out first pass, SFT train and dev: 64 of 26,810 correct references refused in error (0.239%); 62 fixed since, 2 remain. After the fixes, 42 of 24,312 train and 4 of 3,106 dev references are refused, each for a stated reason | **Finding.** The refused references are left out of the converted set; the check's rate on model answers is not measured |
+| Reward v2 against reward v1 (Phase 3.7) | Held-out corrupted answers accepted: v1 88.03% (RL dev) and 88.30% (RL train); v2 0.0718% and 0.0346%. Correct answers refused by v2: 0.36% and 0% | **Positive.** On generated corruptions, not a model's errors; no held-out set remains for the current rules |
+| Phase 4 smoke test (Phase 3.7) | First loss 8.3504 against a predicted 8.3434; a resumed run matches within 4.77 × 10⁻⁷; one batch from 8.3472 to 6.9101; 187 of 187 prompts fit | **Positive, mechanics only.** Its speed (15,286 tokens/s) was measured on battery, with the machine asleep for most of the run, so it must be re-timed |
 
 Every row, with its configuration, command and caveats, is in
 [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md). What these results do not show is in
@@ -252,7 +258,7 @@ Where each topic is documented:
 | Every experiment, successful or not | [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md) |
 | Model limitations, training constraints, overfitting and memorisation, generalisation, computational efficiency, unresolved questions | [LIMITATIONS.md](research/llm_lab/docs/research/LIMITATIONS.md) |
 | Statistical baseline comparisons | [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md) and [guide 03, section 8](research/llm_lab/docs/03_financial_data_platform.md) |
-| Data licensing restrictions | [`data/sources.json`](research/llm_lab/data/sources.json): 34 sources with licence, evidence and decision |
+| Data licensing restrictions | [`data/sources.json`](research/llm_lab/data/sources.json): 40 sources with licence, evidence and decision; the [licensing audit](research/llm_lab/docs/data/LICENSING_AUDIT.md) |
 | Missing market data and known biases | [LIMITATIONS.md](research/llm_lab/docs/research/LIMITATIONS.md) and [guide 03, section 14](research/llm_lab/docs/03_financial_data_platform.md) |
 
 ## Quick start
@@ -267,13 +273,14 @@ cd quantmind-lab
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                    # 673 tests, under a minute
+.venv-research/bin/python -m pytest                                    # 857 tests, under a minute
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm   # Phase 1: bigram model, about 2 seconds
 .venv-research/bin/python -m research.llm_lab.demos.attention_demo     # self-attention, one matrix at a time
 .venv-research/bin/python -m research.llm_lab.training.train_gpt       # Phase 2: the GPT, about 40 seconds on an Apple GPU
 .venv-research/bin/python -m research.llm_lab.data.registry            # every data source and its licence decision
 .venv-research/bin/python -m research.llm_lab.bench                    # Phase 3.5: the benchmark's interactive terminal
 .venv-research/bin/python -m research.llm_lab.healthcheck              # Phase 3.6: PASS / FAIL / WARNING / BLOCKED per area
+.venv-research/bin/python -m research.llm_lab.briefing --all           # Phase 3.7: 14 synthetic briefings, every figure checked
 ```
 
 The tests, the Phase 1 and 2 commands and the benchmark need no downloads. The Phase 3 datasets are built on your own
@@ -330,7 +337,10 @@ secrets. To run the bot, use your own private copy as the guide describes.
 | [Guide 03: the financial data platform](research/llm_lab/docs/03_financial_data_platform.md) | Licence gate, point-in-time tables, BPE, the four datasets, the scaling study |
 | [Guide: the financial knowledge graph](research/llm_lab/docs/guides/financial_knowledge_graph.md) | Nodes, edges, evidence and time |
 | [Guide 3.5: evaluating financial answers](research/llm_lab/docs/evaluation/LEARNING_GUIDE.md) | Units and tolerance, evidence, point in time, refusals, key isolation, mutation testing, intervals, and the link to reinforcement learning |
-| [Evaluation documents](research/llm_lab/docs/evaluation/) | QF-Bench analysis, benchmark architecture, testing strategy, Phase 3.5 status and roadmap |
+| [Evaluation documents](research/llm_lab/docs/evaluation/) | QF-Bench analysis, benchmark architecture, testing strategy, Phase 3.5 status and roadmap; Phase 3.6 root cause and repairs; reward engineering, the anti-hallucination layer and Phase 4 readiness (Phase 3.7) |
+| [Phase 3.7 results](research/llm_lab/docs/evaluation/PHASE_3_7_RESULTS.md) | What Phase 3.7 measured, what is still defective or blocked, and what comes next |
+| [Data documents](research/llm_lab/docs/data/) | Dataset inventory, licensing audit, contamination audit, instruction design, briefing schema |
+| [Learning guides](research/llm_lab/docs/guides/) | Dataset engineering, instruction tuning, data leakage, reward functions, grounded generation, financial hallucinations, context windows, supervised fine-tuning, RL prerequisites; each with code a test runs |
 | [Paper analysis](research/llm_lab/docs/research/PAPER_ANALYSIS.md) | The two papers: what they report, our assessment, our proposals |
 | [References](research/llm_lab/docs/research/REFERENCES.md) | Papers, datasets, software and their licences |
 | [Experiments](research/llm_lab/docs/research/EXPERIMENTS.md) | The experiment register |

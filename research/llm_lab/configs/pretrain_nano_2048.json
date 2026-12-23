@@ -1,0 +1,72 @@
+{
+  "name": "pretrain_nano_2048",
+  "question": "Does the setup chosen for the first Phase 4 run (nano GPT, BPE-4096, T = 2,048, fused attention, learned positions, dropout 0, fp32, 8,192 tokens per update by accumulation) run end to end on the real pretraining text: a first loss near ln 4,096, finite losses and gradient norms, checkpoints that reload and resume, and checkpoint selection on dev without leaked text? The Phase 3.7 smoke test answers this; the full run waits for the owner's approval.",
+  "model": {
+    "vocab_size": 4096,
+    "block_size": 2048,
+    "n_embd": 128,
+    "n_head": 4,
+    "n_layer": 4,
+    "ff_dim": 512,
+    "dropout": 0.0,
+    "attention": "sdpa",
+    "position": "learned",
+    "tie_weights": false,
+    "checkpoint": false
+  },
+  "data": {
+    "dataset": "artifacts/datasets/pretrain/v1",
+    "tokenizer": "bpe4096",
+    "train_bytes": null,
+    "dev_bytes": null,
+    "dev_exclude_ciks": [851968, 849399],
+    "dev_exclusions_file": "artifacts/datasets/exclusions/v1/selection_exclusions.json",
+    "dev_exclusions_note": "Never choose a checkpoint on these dev chunks. The two companies have dev text that is also in QuantMind Bench prompts (QMB-002, QMB-028); the file (data/leakage.py) adds them again and lists the dev chunk ids with at least half of their 13-word runs in pretrain train. Both are removed from the selection view; reports also give dev without them."
+  },
+  "train": {
+    "seed": 1337,
+    "data_seed": 1338,
+    "batch_size": 4,
+    "micro_batches": 2,
+    "steps": 3355,
+    "learning_rate": 0.001,
+    "min_lr": 0.0001,
+    "warmup_steps": 100,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "precision": "fp32",
+    "device": "mps",
+    "fallback_device": "cpu",
+    "mps_memory_fraction": 0.5,
+    "save_interval": 250,
+    "log_interval": 25,
+    "batch_note": "4 sequences of 2,048 tokens per update, in 2 accumulated passes of 2 sequences: the activation memory of 2 sequences. Tokens per update are a first choice, to be set by experiment (PHASE_4_READINESS.md, section 3).",
+    "steps_note": "3,355 updates x 8,192 tokens = one pass over the 27,483,606 tokens in the train token files as built (the first 120 MB of the 369.6 MB split). Extend the token files before planning more. Learning rate, warm-up and decay are the Phase 3 nano settings."
+  },
+  "eval": {
+    "eval_interval": 250,
+    "eval_batches": 16,
+    "eval_batch_size": 2,
+    "eval_seed": 2026,
+    "eval_note": "16 x 2 random windows of 2,048 dev tokens (65,536 tokens), from a generator created anew with eval_seed at every evaluation: the same windows each time, and the training stream never moves."
+  },
+  "sample": {
+    "sample_prompt": "Net sales increased",
+    "sample_tokens": 32,
+    "sample_temperature": 0.8
+  },
+  "smoke": {
+    "smoke_steps": 20,
+    "smoke_eval_interval": 10,
+    "smoke_fixed_batch_steps": 10,
+    "smoke_cpu_steps": 3,
+    "answer_reserve": 128,
+    "smoke_note": "20 straight + 10 resumed (from step 10, in a new process) + 10 on one fixed batch + 3 on the CPU = 43 optimizer steps. The code refuses any smoke plan above 50."
+  },
+  "output": {
+    "checkpoint_dir": "artifacts/checkpoints/pretrain_nano_2048",
+    "out_dir": "artifacts/eval/pretrain_nano_2048",
+    "smoke_checkpoint_dir": "artifacts/checkpoints/phase_3_7_smoke",
+    "smoke_out_dir": "artifacts/eval/phase_3_7/smoke"
+  }
+}

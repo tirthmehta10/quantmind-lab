@@ -261,7 +261,8 @@ def write_tokens(chunk_dir: str | Path, out_dir: str | Path, tokenizer, *, budge
 class TokenStream:
     """
     Read-only view of a token directory, optionally limited to its first
-    `budget_bytes` of text (whole chunks, at least one).
+    `budget_bytes` of text (whole chunks, at least one), and optionally
+    without the chunks of some companies (`exclude_ciks`).
 
       batch(B, T, generator)        random training windows       x, y: (B, T)
       segments()                    each shard's usable tokens, for ordered evaluation
@@ -269,9 +270,28 @@ class TokenStream:
 
     Per-chunk arrays (aligned with one another, length = chunks in the view):
       chunk_tokens, chunk_bytes, chunk_cik, chunk_shard
+
+    Leaving chunks out (Phase 3.7). Two dev companies have text that also
+    appears, word for word, in QuantMind Bench prompts, and some dev chunks
+    mostly repeat training text. A dev loss that picks a checkpoint must not
+    reward a model for predicting either, so the pretraining driver opens dev
+    with exclude_ciks (every chunk of those companies) and exclude_chunks
+    (chunk positions in the stored order: row k of chunks.npz, which is the
+    k-th record of iter_chunks on the chunk files, because write_tokens
+    encodes them in that order). The budget picks the prefix FIRST; then the
+    chunks are removed from it, so the view is "the same prefix, minus those
+    chunks". The kept chunks of each shard are copied into one array laid out
+    like a shard, [EOT] chunk [EOT] chunk ... [EOT], so batch(), segments()
+    and array() work unchanged and never see a removed token, not even as
+    context for the next chunk. The copy costs 2 bytes per kept token (all of
+    dev: about 9 MB). With neither argument nothing is copied and nothing
+    changes. `excluded` says what was removed: in total, per company, and by
+    position (a chunk named both ways is counted once in the total). Tokens
+    include each chunk's closing EOT, as in chunk_tokens.
     """
 
-    def __init__(self, directory: str | Path, budget_bytes: int | None = None) -> None:
+    def __init__(self, directory: str | Path, budget_bytes: int | None = None,
+                 exclude_ciks: Iterable[int] | None = None, exclude_chunks: Iterable[int] | None = None) -> None:
         self.directory = locked.guard(directory)                 # a sealed test set cannot be opened here
         self.index = read_index(self.directory)
         meta = np.load(self.directory / "chunks.npz")
@@ -288,6 +308,45 @@ class TokenStream:
                 self._maps.append(np.memmap(self.directory / shard["file"], dtype=np.uint16, mode="r"))
                 self._lengths.append(1 + used)                    # the leading EOT plus the chunks in the view
         self._lengths = np.asarray(self._lengths, dtype=np.int64)
+        self.excluded = self._exclude(exclude_ciks, exclude_chunks, total=len(meta["bytes"]))
+
+    def _exclude(self, ciks: Iterable[int] | None, chunks: Iterable[int] | None, total: int) -> dict:
+        """Remove the chunks of the companies in `ciks` and at the positions in `chunks` (see the class notes). Returns what was removed."""
+        wanted = sorted({int(c) for c in (() if ciks is None else ciks)})          # lists, tuples and numpy arrays alike
+        positions = np.asarray(sorted({int(i) for i in (() if chunks is None else chunks)}), dtype=np.int64)
+        if len(positions) and (positions[0] < 0 or positions[-1] >= total):
+            raise ValueError(f"chunk positions must be between 0 and {total - 1} (the chunks of {self.directory})")
+        by_cik = np.isin(self.chunk_cik, wanted)                 # (K,) True for a chunk of a listed company
+        by_position = np.zeros(len(self.chunk_cik), dtype=bool)  # (K,) True for a listed position inside the view
+        inside = positions[positions < len(by_position)]         # positions past the budget are not in the view
+        by_position[inside] = True
+        drop = by_cik | by_position                              # (K,) True for a chunk to remove
+        size = lambda mask: {"chunks": int(mask.sum()), "tokens": int(self.chunk_tokens[mask].sum()),
+                             "bytes": int(self.chunk_bytes[mask].sum())}
+        report = {"ciks": {str(c): size(self.chunk_cik == c) for c in wanted},
+                  "positions": {"requested": len(positions), "in_view": len(inside), **size(by_position),
+                                "also_excluded_by_cik": int((by_position & by_cik).sum())},
+                  **size(drop)}
+        if not drop.any():
+            return report                                        # nothing to remove: the memory maps stay as they are
+        if drop.all():
+            raise ValueError(f"every chunk of {self.directory} in the view is excluded; nothing would be left")
+        maps, lengths = [], []
+        for shard_map, s in zip(self._maps, np.unique(self.chunk_shard)):   # the shards in the view, in order
+            in_shard = self.chunk_shard == s
+            counts = self.chunk_tokens[in_shard]                 # (k,) tokens of each chunk, closing EOT included
+            kept = ~drop[in_shard]                               # (k,)
+            if not kept.any():
+                continue                                         # every chunk of this shard is excluded
+            tokens = np.asarray(shard_map[:1 + int(counts.sum())])          # [EOT] chunk [EOT] ... as stored
+            mask = np.concatenate([[True], np.repeat(kept, counts)])         # keep the leading EOT, then whole chunks
+            maps.append(tokens[mask])                            # a copy in memory, laid out like a shard
+            lengths.append(int(mask.sum()))
+        keep = ~drop
+        self.chunk_tokens, self.chunk_bytes = self.chunk_tokens[keep], self.chunk_bytes[keep]
+        self.chunk_cik, self.chunk_shard = self.chunk_cik[keep], self.chunk_shard[keep]
+        self._maps, self._lengths = maps, np.asarray(lengths, dtype=np.int64)
+        return report
 
     @property
     def n_tokens(self) -> int:

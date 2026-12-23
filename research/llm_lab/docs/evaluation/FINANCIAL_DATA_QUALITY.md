@@ -1,4 +1,4 @@
-# Financial data quality (Phase 3.6)
+# Financial data quality (Phase 3.6, corrected and extended in Phase 3.7)
 
 A model can only be as right as the figures it is graded against. This document reviews how the lab maps
 SEC XBRL tags to concepts, re-examines two bench scenarios against the filings themselves (QMB-022
@@ -10,6 +10,21 @@ Rules for this phase:
 - Every figure below comes from the SEC bulk archives already on disk (`companyfacts.zip`,
   `submissions.zip`), or from the reference dataset built from them.
 - The frozen datasets were not rebuilt. A change of rule belongs to a new dataset version.
+
+**Corrected in Phase 3.7.** Phase 3.7 recomputed every figure here with `data/quality.py`. The Phase 3.6
+queries were not kept.
+
+- **Reproduced:** 26,480 groups, 3,960 with more than one tag, 2,544 that disagree in 154 companies, and 641
+  where the smaller value is under half the larger.
+- **Replaced:** three figures matched no query, and are replaced by measured ones. They are marked
+  "corrected" below:
+  - the 364 groups where another tag is larger than `Revenues`, and its table;
+  - the two counts of the timestamp test;
+  - the clock-check counts (a transcription error: both reference receipts give other figures).
+- **Tested:** the proposed rule was checked against 194 income statements. The result is published as a
+  separate corrections dataset (Section 1a). The frozen v1 data are unchanged.
+- **Downloaded:** Phase 3.7 fetched 435 public files from SEC EDGAR for that check (38.1 MB). Section 1a
+  has the details.
 
 ## 1. The concept mapping: one figure per concept, but which one?
 
@@ -33,16 +48,19 @@ For every other concept it follows the order in the contract. This phase measure
 | groups with more than one revenue tag | 3,960 |
 | groups where the tags disagree | 2,544, in 154 companies |
 | groups where the smaller value is under half the larger | 641 |
-| groups where `Revenues` exists but another tag is larger | **364** |
+| groups where `Revenues` exists but another tag is larger | **340** (corrected; Phase 3.6 gave 364) |
 
-Those 364 groups, by the tag that wins under "largest":
+Those 340 groups, by the tag that wins under "largest" (corrected in Phase 3.7, `data/quality.py`):
 
-| Larger tag | Groups | Companies | Median larger / Revenues | What it usually means |
-|---|---|---|---|---|
-| RevenueFromContract…Excluding… | 211 | 29 | 1.073 | a different scope from the total; the larger is not reliably the total |
-| SalesRevenueNet | 98 | 19 | 2,242 | `Revenues` was tagged 0.0, so any positive value is larger; here "largest" gives the right figure |
-| …IncludingAssessedTax | 43 | 6 | 1.015 | includes taxes collected for governments |
-| RevenuesNetOfInterestExpense | 12 | 1 | 5.08 | a financial company's net revenue line |
+| Larger tag | Groups | Companies | `Revenues` = 0 | Median larger / Revenues, where `Revenues` > 0 | What it usually means |
+|---|---|---|---|---|---|
+| RevenueFromContract…Excluding… | 199 | 27 | 24 | 1.064 (175 groups) | a different scope from the total; the larger is not reliably the total |
+| SalesRevenueNet | 98 | 19 | 48 | 2.254 (50 groups) | in 48 groups `Revenues` was tagged 0.0, so any positive value is larger and "largest" is right; the other 50 need the statement |
+| …IncludingAssessedTax | 31 | 4 | 0 | 1.039 (31 groups) | includes taxes collected for governments |
+| RevenuesNetOfInterestExpense | 12 | 1 | 0 | 5.084 (12 groups) | a financial company's net revenue line |
+
+Phase 3.6 gave 211 groups in 29 companies, 43 in 6, and medians that cannot be reproduced. The examples
+below were re-checked against the reference data in Phase 3.7, and every row is unchanged.
 
 Examples, from the same query (USD):
 
@@ -80,7 +98,49 @@ owners) second.
 3. Otherwise, record a **conflict**, and do not guess.
 
 The rule names no company. Before it is adopted, it should be tested on AvalonBay (Section 2) and on the
-364 groups above, with a sample checked against the filings' income statements.
+340 groups above, with a sample checked against the filings' income statements. Phase 3.7 did that test
+(Section 1a).
+
+### 1a. The rules tested against income statements, and corrections v1 (Phase 3.7)
+
+`data/quality.py` downloaded the rendered statements (`FilingSummary.xml` and its R pages) of 215 filings:
+435 public files from SEC EDGAR, 38,113,160 bytes. It read an income statement for 194 of them, and compared
+each rule with the revenue line the statement presents (`artifacts/eval/phase_3_7/quality/quality.md`).
+
+| Stratum | Confirmed against the statement | "Largest" right | "Revenues first" right |
+|---|---|---|---|
+| `Revenues` smaller than another tag | 212 groups | 79 | 133 |
+| no `Revenues`, other tags disagree | 57 groups | 50 | abstains in all 57 |
+| only `Revenues`, tagged 0 | 6 groups | 6 (the statement shows 0) | abstains in all 6 |
+| controls: `Revenues` tagged 0, another tag positive, the rules agree | 4 groups | 4 | 4 |
+
+These 279 confirmed groups are 279 of the 424 checked (420 where the rules differ, and the 4 controls). Of
+the other 145, 69 show sales with and without excise taxes and are settled by a convention (the net line,
+below). The other 76 are settled by no statement: 47 statements not read, 16 unclear, 12 with two totals,
+and 1 where the value is not shown.
+
+A label to read with care. In `quality.json`, and in the `kind` field of `revenue_resolution.jsonl`, the 14
+groups whose only tag is `Revenues` = 0 are labelled `rules_agree`. The rules do not agree on them: v1
+gives 0.0 and "Revenues first" gives no figure. `kind_of()` gives that label to any group outside the other
+strata. It is kept so that corrections v1 rebuilds identically, and is to be renamed in the next version.
+The `corrected_how` field is not affected: it is `rules_agree` only where the two figures are equal.
+
+Neither rule is reliable where they disagree. "Revenues first" is right in 63% of the confirmed groups
+where `Revenues` is smaller, and "largest" in 37%. So the correction does not adopt either rule. It records,
+for every group, the figure the statement presents, and no figure where nothing settles it.
+
+**Corrections v1** (`artifacts/datasets/corrections/v1/`, built 2026-12-20, reads reference v1 unchanged).
+Its evidence covers the 420 groups where the two rules give different figures. A statement was found
+for 190 of their filings. The 194 above also count the filings of the control groups, where the rules
+agree.
+
+| File | Contents |
+|---|---|
+| `revenue_resolution.jsonl` | 26,480 groups. Both rules agree: 26,060. The presented total is used: 275. The net line, where the statement shows sales with and without excise taxes: 69. Conflict, no figure (statement not found, unclear, or value not shown): 76. It differs from v1's figure in 285 groups. |
+| `fact_flags.parquet` | 1,381 flagged facts. Period end after the filing date: 84. Unexpected unit (EPS in "pure" or "shares", a debt figure in EUR, ...): 549. `Revenues` tagged 0: 165. A flow concept without a period start: 583. |
+
+A dataset built after this reads the corrections next to v1. Nothing in v1, or in the datasets already
+built from it, was edited.
 
 ## 2. QMB-022: AvalonBay, fiscal 2024
 
@@ -169,15 +229,20 @@ times, across all 7,235 10-Ks in the reference data:
 
 | If acceptance times are | Filing date predicted exactly |
 |---|---|
-| UTC | 7,046 (97.4%) |
-| New York time | 2,171 (30.0%) |
+| UTC | 7,155 (98.9%) (corrected) |
+| New York time | 2,266 (31.3%) (corrected) |
 
 They are UTC.
 
-- Of the 189 misses under UTC, 111 predict a date earlier than the real one. That is what weekends and
-  holidays do, because the simple rule never skips a day. The other 78 were not examined.
-- The reference build runs the same consistency check on all 129,119 filings: 128,766 consistent under the
-  UTC reading, 353 not.
+- The counts above use the rule as implemented in `data/quality.predicted_filing_date`: weekends are
+  skipped, and holidays are not known. Without the weekend skip, the counts are 7,067 and 2,177.
+- Phase 3.6 reported 7,046 and 2,171. Its query was not kept, and neither variant reproduces those figures,
+  so they are replaced.
+- The 80 misses under UTC were not examined. Holidays are one possible cause, because the rule does not know
+  them.
+- The reference build runs a consistency check on all 129,124 filings: 128,771 consistent under the UTC
+  reading, 353 not. This is corrected: Phase 3.6 wrote 128,766 of 129,119, which matches neither reference
+  receipt (2026-12-17 and 2026-12-18).
 
 Example: PepsiCo's fiscal 2018 10-K was accepted at 21:23:02 and dated 2019-02-15. That is consistent only
 as 16:23 New York time, before the 17:30 cutoff.
@@ -229,7 +294,8 @@ Now:
 1. **A company tags revenue twice in one filing, with different values. Which do you use?** Neither, until
    you know why they differ. Check whether one is a component of the other (here: rent + fees = total), and
    whether the tags have a documented order. If nothing settles it, report a conflict. "Take the largest"
-   passed over the `Revenues` tag in 364 groups of this dataset, and was right in only some of them.
+   passed over the `Revenues` tag in 340 groups of this dataset. Checked against 212 income statements, it was
+   right in 79 of them.
 2. **What is the difference between a filing date and an acceptance time, and which do you use for
    point-in-time data?** The acceptance time, when you have it. The filing date can be the next business
    day, after the market has already seen the filing. Without a time, treat a date as known only at the end

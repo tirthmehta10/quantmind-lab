@@ -54,6 +54,13 @@ BULK_FACTS_URL = "https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfac
 BULK_SUBMISSIONS_URL = "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip"
 # One small file per business day listing every filing the SEC published that day: CIK|Company Name|Form Type|Date Filed|File Name
 DAILY_INDEX_URL = "https://www.sec.gov/Archives/edgar/daily-index/{year}/QTR{quarter}/master.{stamp}.idx"
+# One file of one filing's folder: FilingSummary.xml lists the rendered statements (R1.htm, R2.htm, ...) of an XBRL filing.
+ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/{filename}"
+
+
+def archive_url(cik: int, accession: str, filename: str) -> str:
+    """'0000915912-25-000005' -> .../edgar/data/915912/000091591225000005/<filename> (the folder drops the dashes)."""
+    return ARCHIVE_URL.format(cik=int(cik), folder=accession.replace("-", ""), filename=filename)
 
 # A small, widely reported set of US-GAAP tags. Companies choose their own
 # tags, so one concept can appear under several names (revenue has three here).
@@ -114,6 +121,11 @@ class SecClient:
     def bulk_submissions(self, max_bytes: int, refresh: bool = False) -> Fetched:
         """The nightly archive of every filer's submissions index."""
         return self._get("bulk/submissions.zip", BULK_SUBMISSIONS_URL, max_bytes, refresh)
+
+    def archive_file(self, cik: int, accession: str, filename: str, max_bytes: int = 5_000_000) -> Fetched:
+        """One small file of one filing (Phase 3.7: FilingSummary.xml and a rendered statement page, to check a tag rule)."""
+        name = f"archives/{int(cik)}/{accession.replace('-', '')}/{filename}"
+        return self._get(name, archive_url(cik, accession, filename), max_bytes, purpose="lookup")
 
 
 class BulkArchive:

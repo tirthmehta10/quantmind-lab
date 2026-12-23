@@ -47,8 +47,17 @@ def headline(receipt: dict) -> str:
         return ", ".join(f"{name} {t['rows']:,}" for name, t in receipt["tables"].items())
     if "splits" in receipt:
         return ", ".join(f"{name} {s['chunks']:,} chunks / {s['bytes'] / 1e6:.1f} MB" for name, s in receipt["splits"].items())
-    if "records" in receipt or "tasks" in receipt:
-        return ", ".join(f"{name} {v['total']:,}" for name, v in receipt.get("records", receipt.get("tasks")).items())
+    counted = receipt.get("records", receipt.get("tasks"))
+    if isinstance(counted, int):                                   # one count for the whole dataset (the instruct pilot)
+        return f"records {counted:,}"
+    if isinstance(counted, dict):
+        return ", ".join(f"{name} {v['total']:,}" for name, v in counted.items())
+    if "stats" in receipt:                                         # a converted dataset: what survived validation
+        return ", ".join(f"{name} {v['valid']:,} of {v['records']:,} valid" for name, v in receipt["stats"].items())
+    if "revenue_groups" in receipt:                                # a corrections table next to a frozen dataset
+        return f"revenue_groups {receipt['revenue_groups']:,}, fact flags {sum(receipt.get('fact_flags', {}).values()):,}"
+    if "counts" in receipt:                                        # lists of ids, such as the selection exclusions
+        return ", ".join(f"{name} {n:,}" for name, n in receipt["counts"].items())
     if "factor_values" in receipt:
         return f"factor_values {receipt['factor_values']['rows']:,} rows over {receipt['dates']['count']} dates"
     return "no counts in the receipt"

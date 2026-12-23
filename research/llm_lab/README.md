@@ -19,6 +19,7 @@ ourselves, with Claude as an optional fallback instead of the main engine.
 | 3 | Financial data platform: licence gate, point-in-time tables, BPE tokenizer, four datasets, knowledge graph, daily ingestion, scaling study | **Done, except prices**: 4.08 GB collected from 9 approved sources; 129,124 filings, 123,432 events and 2.23 M statement figures for 664 index companies; four datasets built, three sealed test splits opened 0 times. Scaling study, in bits per byte on unseen companies: the Kneser-Ney n-gram wins on 100 KB and 1 MB; on 10 MB the BPE GPT wins (1.055 against 1.162 after 24,000 steps); on 100 MB, with the same eleven minutes of training, the n-gram is ahead again (0.954 against 1.001, paired interval +0.026 to +0.071), while the GPT stays ahead on the 42% of validation text that does not repeat the training set. No licensed price source yet, so no return labels |
 | 3.5 | Evaluation before training: QuantMind Bench, a verifier with named reasons, an interactive terminal | **Done**: 28 financial scenarios on real SEC and BLS data (one synthetic fixture and one synthetic edit, both labelled), keys checked by an independent recomputation; the verifier judges 435 of 435 planted wrong and rewritten answers correctly. The saved checkpoints pass 0 of 28 (they read 64 characters of 1,084 to 2,082-character prompts) and are at or below guessing on multiple choice: no financial ability shown |
 | 3.6 | Diagnosis and repair before training: why every model gave one answer, a strict context policy, checkpoint persistence, long-context options, a strict verifier, data-quality checks | **Done**: the 28 prompts share one 64-character ending, so the 64-token models were given one identical input (silent truncation); a prompt that does not fit is now blocked before generation and counted, never cut. The verifier 0.1 accepted a note to the grader in 28 of 28 cases and a wrong answer line before the right one in 22 of 22; the strict verifier refuses all 298 such attacks and still passes 90 legitimate variants (705 of 705). Measured on this laptop: all bench prompts fit 2,048 BPE tokens with room for the answer, and a nano GPT training step at T = 2,048 (fused attention, dropout 0) holds 1.2 GB and runs at 38,815 tokens/s in short runs. 151 robustness variants, a contamination scan (nothing in any train split), a research-only hybrid demo and a healthcheck. No model was trained |
+| 3.7 | Data quality, the instruction format, reward engineering and Phase 4 readiness | **Done**: every data item has an inventory row and a licence decision. Two revenue rules were tested against 194 income statements, and neither is reliable where they disagree, so a versioned corrections table records the figure each statement presents; the frozen datasets are unchanged. A contamination audit leaves 2 companies, 933 pretraining chunks and 347 QA records out of checkpoint selection. An instruction format with 13 tasks: a pilot of 100 records (94 real, 6 synthetic), and 24,270 training and 3,102 development records converted. Before its fixes, the grounding check refused 64 of 26,810 held-out human references in error (0.239%); 62 were fixed and 2 remain. Reward v2 on held-out corrupted answers: false acceptance 0.0718% (RL dev) and 0.0346% (RL train), where v1 accepts 88%; false rejection 0.36% and 0%. 14 briefing fixtures, 16 real-world scenarios, nine learning guides, and a smoke test of the Phase 4 setup that passed every check. "Held out" means held out from the rule-writing: every figure is from train or development splits, and the sealed test splits were not opened. No fine-tuning and no RL; the smoke test's 43 updates are the only training |
 | 4 | Pretraining a small GPT; Hugging Face model loading | Planned |
 | 5 | Supervised fine-tuning, LoRA / QLoRA (MLX) | Planned |
 | 6 | Reward engineering, GRPO experiments | Planned |
@@ -38,7 +39,7 @@ From the repository root:
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                      # all lab tests (673, under a minute)
+.venv-research/bin/python -m pytest                                      # all lab tests (857, under a minute)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm     # train (~2 s)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm --device mps --no-save
 ```
@@ -48,7 +49,18 @@ Learning material: [Phase 1: tokenizer and bigram](docs/01_tokenizer_and_bigram.
 [Phase 3: the financial data platform](docs/03_financial_data_platform.md),
 [Phase 3.5: evaluating financial answers](docs/evaluation/LEARNING_GUIDE.md),
 [Phase 3.6: diagnosis and repair](docs/evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md),
+[Phase 3.7: results](docs/evaluation/PHASE_3_7_RESULTS.md),
 [guide: the financial knowledge graph](docs/guides/financial_knowledge_graph.md).
+Phase 3.7 guides, each with the maths, a worked example and code that a test runs:
+[dataset engineering](docs/guides/dataset_engineering.md),
+[financial instruction tuning](docs/guides/financial_instruction_tuning.md),
+[data leakage](docs/guides/data_leakage.md),
+[reward functions](docs/guides/reward_functions.md),
+[grounded generation](docs/guides/grounded_generation.md),
+[financial hallucinations](docs/guides/financial_hallucinations.md),
+[context windows](docs/guides/context_windows.md),
+[supervised fine-tuning](docs/guides/supervised_fine_tuning.md),
+[RL prerequisites](docs/guides/rl_prerequisites.md).
 Research notes: [analysis of two papers](docs/research/PAPER_ANALYSIS.md),
 [references](docs/research/REFERENCES.md),
 [experiment register](docs/research/EXPERIMENTS.md),
@@ -103,6 +115,25 @@ database; the saved checkpoints join as solvers when they exist on disk:
 .venv-research/bin/python -m research.llm_lab.bench.build --check       # rebuild from the database and compare (needs Phase 3 data)
 ```
 
+Phase 3.7, data quality, instructions and rewards. These read what is on disk, with no network. They write
+reports under `artifacts/eval/phase_3_7/`; the builders write new dataset versions beside the frozen ones,
+which they never change:
+
+```bash
+.venv-research/bin/python -m research.llm_lab.data.audit                  # every data item: proposed, downloaded, processed, trained, evaluated
+.venv-research/bin/python -m research.llm_lab.data.quality                # data-quality checks; --build writes corrections/v1
+.venv-research/bin/python -m research.llm_lab.data.leakage                # the contamination audit and the selection exclusions
+.venv-research/bin/python -m research.llm_lab.data.build_instruct_pilot   # the 100-record pilot; --convert converts SFT train and dev
+.venv-research/bin/python -m research.llm_lab.eval.reward_v2              # reward v1 against v2 on corrupted and correct answers
+.venv-research/bin/python -m research.llm_lab.briefing --all              # the 14 synthetic briefing fixtures
+.venv-research/bin/python -m research.llm_lab.eval.scenarios              # 16 real-world scenarios against the actual code
+.venv-research/bin/python -m research.llm_lab.training.pretrain --smoke   # the Phase 4 smoke test (MPS): every check, a few dozen updates
+.venv-research/bin/python -m research.llm_lab.healthcheck                 # PASS / FAIL / WARNING / BLOCKED per area
+```
+
+`data.quality --statements` is the one Phase 3.7 step that uses the network. It fetched the income
+statements the revenue check reads: 435 SEC files, 38.1 MB, now on disk.
+
 ---
 
 ## Layout
@@ -139,7 +170,7 @@ research/llm_lab/
     checkpoints/  tokenizers/  adapters/  eval/  datasets/  ingest/
 
 Phase 3: the data platform
-  data/sources.json             34 sources: licence, evidence, decision
+  data/sources.json             40 sources: licence, evidence, decision
   data/registry.py              the licence gate: require(source, purpose) or refuse
   data/store.py                 raw store: paced, cached, hashed downloads with a manifest
   data/locked.py                sealed test sets: read-only, hashed, every access logged
@@ -167,7 +198,7 @@ Phase 3: the data platform
   graph/kg.py                   knowledge graph: DuckDB stores edges, NetworkX walks them
   configs/scaling_study.json    every setting of the study
   configs/scaling_study_*.json  its follow-ups: second seed, 24,000 steps, 100 MB, the order-6 baseline
-  docs/guides/                  one learning guide per component (the graph so far)
+  docs/guides/                  one learning guide per component: the graph, and nine from Phase 3.7
   docs/research/                paper analysis, references, experiment register, limitations,
                                 architecture and designs
   docs/ROADMAP.md               status and next milestones
@@ -184,6 +215,32 @@ Phase 3.5: evaluation
   bench/suites/v0_1/            the frozen suite: scenarios.json (public), keys.json, MANIFEST.json
   tests/test_bench_*.py         verifier, suite and terminal tests
   docs/evaluation/              QF-Bench analysis, architecture, testing strategy, roadmap, learning guide
+
+Phase 3.6: diagnosis and repair
+  bench/context.py              a prompt longer than the window is blocked and counted, never cut
+  bench/robustness.py           robustness variants: keep the answer when nothing that matters changes
+  bench/contamination.py        has the bench leaked into data a model could learn from?
+  bench/supplement.py           the data-quality supplement (QMB-022, QMB-023) from real SEC data
+  models/fused_attention.py     the same attention through PyTorch's fused kernel (an option)
+  training/checkpointing.py     resumable checkpoints
+  training/long_context.py      memory and speed measured up to 2,048 tokens
+  hybrid.py                     research-only demo that prints who did each step: rules, data or a model
+  healthcheck.py                PASS / FAIL / WARNING / BLOCKED per area
+  tools/quantmind_preflight.py  the Phase 3.5 diagnostic script
+
+Phase 3.7: data quality, instructions and rewards
+  data/audit.py                 the inventory: each data item from proposed to evaluated
+  data/quality.py               data-quality checks, the revenue rules against income statements, corrections v1
+  data/leakage.py               the contamination audit, and the records left out of checkpoint selection
+  data/instruct.py              the instruction format quantmind-instruct/1: 13 tasks and validate()
+  data/build_instruct_pilot.py  the 100-record pilot, and the conversion of SFT train and dev
+  eval/grounding.py             the anti-hallucination check: every figure traced to the evidence
+  eval/reward_v2.py             reward v2: independent components and gates, tested on corrupted answers
+  eval/scenarios.py             real-world scenarios run against the code that exists
+  briefing.py                   the daily briefing as two schemas and a deterministic renderer
+  training/pretrain.py          the Phase 4 pretraining driver and its smoke test
+  configs/pretrain_nano_2048.json   the Phase 4 run settings
+  docs/data/                    inventory, licensing, contamination, instruction design, briefing schema
 ```
 
 Planned additions keep the same split: `data/sources/prices.py`, `quant/models/`
@@ -336,12 +393,39 @@ Documents:
 - [evaluation integrity](docs/evaluation/EVALUATION_INTEGRITY.md)
 - [Phase 4 readiness](docs/evaluation/PHASE_4_READINESS.md)
 
+**Phase 3.7 (done): data quality, instructions and rewards.** No model was trained, apart from the smoke
+test of the Phase 4 setup.
+
+- **Inventory and licences.** Every data item has a place on the ladder from proposed to evaluated, and a
+  licence decision: already available, approved, research only, deferred, rejected, or not a data source.
+- **Data quality.** The two revenue rules were checked against 194 income statements. Neither is reliable
+  where they disagree, so corrections v1 records the figure each statement presents. Nothing in the frozen
+  datasets was edited.
+- **Contamination.** 2 companies, 933 pretraining chunks and 347 QA records are left out of checkpoint
+  selection.
+- **Instructions.** The format quantmind-instruct/1 has 13 tasks. A pilot of 100 records was built, and the
+  SFT train and dev records were converted and checked for grounding.
+- **Rewards.** Reward v2 scores components independently and gates the failures that must never pay. On
+  held-out corrupted answers it accepts 0.0346% to 0.0718%, against 88% for v1. No RL was run.
+- **Readiness.** A pretraining driver and its smoke test. The full run waits for the owner's approval and
+  a re-timing on mains power.
+
+Documents:
+
+- [results](docs/evaluation/PHASE_3_7_RESULTS.md)
+- [reward engineering](docs/evaluation/REWARD_ENGINEERING.md)
+- [anti-hallucination](docs/evaluation/ANTI_HALLUCINATION.md)
+- [data documents](docs/data/): inventory, licensing, contamination, instruction design, briefing schema
+- [Phase 4 readiness](docs/evaluation/PHASE_4_READINESS.md), updated
+
 **Phase 3b: prices.** Blocked on a decision about the price source (see
 [the roadmap](docs/research/ARCHITECTURE_AND_ROADMAP.md), section 9). With
 prices: labels, price-based factors, and the first walk-forward test of the
 baselines and of each factor.
 
-**Phase 4: Pretraining and Hugging Face.** Sized by the Phase 3 scaling
+**Phase 4: Pretraining and Hugging Face.** The setup is chosen and its smoke test passed
+([readiness](docs/evaluation/PHASE_4_READINESS.md)): the nano shape at T = 2,048, BPE-4,096 and 8,192
+tokens per update. Before the run: re-time it on mains power, and the owner's approval. Sized by the Phase 3 scaling
 study: BPE tokens, 100 MB of text, and the nano GPT trained for half an hour
 and more (saved at intervals) before any larger model, because training time
 was the limit and the larger model did not pay for its cost. Target: beat
