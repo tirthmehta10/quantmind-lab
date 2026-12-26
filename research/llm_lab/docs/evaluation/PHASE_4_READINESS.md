@@ -1,4 +1,4 @@
-# Phase 4 readiness (after Phase 3.7)
+# Phase 4 readiness (after Phase 4A)
 
 Phase 4 in the [roadmap](../ROADMAP.md) is **pretraining a small GPT** on the lab's financial text, with
 two goals:
@@ -8,13 +8,15 @@ two goals:
 - reach a context long enough to read a benchmark question.
 
 This document says what is ready, what is not, and what to run first. Phase 3.6 ran no training. Phase 3.7
-ran only the readiness smoke test of Section 4: 43 optimizer steps that check the mechanics. No model worth
-evaluating has been trained.
+ran only the readiness smoke test of Section 4: 43 optimizer steps that check the mechanics. Phase 4A
+measured the speed with the machine awake on mains power, over 15 minutes and one change at a time
+([PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md)). Its real-text parts made 130 updates, in three runs that
+were thrown away. No model worth evaluating has been trained.
 
 ## 1. The assessment
 
-**Ready to start the first nano pretraining run, once the owner approves it. Re-time it with the machine
-awake on mains power first. Not ready to claim any financial ability.**
+**Ready to start the first nano pretraining run, once the owner approves it. Phase 4A re-timed it with the
+machine awake on mains power: about 13.4 minutes. Not ready to claim any financial ability.**
 
 What Phase 3.6 established:
 
@@ -38,6 +40,19 @@ What Phase 3.7 added:
   ([INSTRUCTION_DESIGN.md](../data/INSTRUCTION_DESIGN.md)), and reward v2 measured on RL train and dev tasks held out from its rule-writing
   ([REWARD_ENGINEERING.md](REWARD_ENGINEERING.md)); the test splits stay sealed. Nothing was fine-tuned and no RL was run.
 
+What Phase 4A added ([PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md)):
+
+- **The speed, re-timed.** The driver's update runs at 36,768 tokens/s on the real text, 2.4 times the
+  smoke test's degraded figure.
+- **The sustained speed.** Over 15 minutes the laptop slows from 37,260 to 31,628 tokens/s (84.9%), in two
+  steps, at 6 and at 8.5 minutes. The full run takes about 13.4 minutes, inside one session.
+- **One change at a time.** `torch.compile` gave 1.59 times the speed in a short run. bf16, fused AdamW,
+  one host sync and the pass count gave nothing measurable.
+- **bf16 parity.** Over 40 updates from the same weights, bf16 followed fp32 within 0.00047 in loss, but
+  it was slower.
+- **The old symptom explained.** The identical text for different questions was a historical Phase 3.5
+  result. Two display defects that made it look current were fixed.
+
 ## 2. What is ready
 
 | Area | State | Evidence |
@@ -48,10 +63,10 @@ What Phase 3.7 added:
 | Model | the GPT with fused attention, rotary positions, tied embeddings and gradient checkpointing as options; defaults unchanged; old checkpoints load | `test_long_context.py`, 35 tests |
 | Training mechanics | warm-up and cosine schedule, clipping at 1.0, AdamW with decay on matrices only; gradient accumulation equal to the full batch (tested) | `train_gpt.py`, `test_long_context.py` |
 | Checkpoints | `best.pt` and `latest.pt` with optimizer, schedule, every random state, tokenizer and dataset identity; resuming gives bit-identical weights | `test_checkpointing.py`, `test_scaling_study.py` |
-| Memory and speed | measured for 2 shapes × 4 windows × 7 variants on this laptop | [CONTEXT_WINDOW_EXPLAINED.md](CONTEXT_WINDOW_EXPLAINED.md) |
+| Memory and speed | measured for 2 shapes × 4 windows × 7 variants on this laptop (Phase 3.6); the configured update re-timed on the real text, sustained for 15 minutes and against 10 single changes (Phase 4A) | [CONTEXT_WINDOW_EXPLAINED.md](CONTEXT_WINDOW_EXPLAINED.md), [PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md) |
 | Evaluation | strict verifier (705 of 705 on its own test); blocked kept apart from failed; 151 robustness variants; contamination scan | [EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md) |
 | Pretraining driver | `training/pretrain.py`; the smoke test passed every check in 43 steps | `artifacts/eval/phase_3_7/smoke/smoke.md` |
-| Health | 2026-12-21: 17 PASS, 0 FAIL, 3 WARNING (checkpoints, evaluation integrity, memory), 2 BLOCKED (context limits, neural accuracy), 1 NOT TESTED (capabilities not built). The day's first run showed 1 FAIL from a defect in the check itself: `pretrain dev` was read as a train split because "pretrain" contains "train". The check was fixed and a test added | `python -m research.llm_lab.healthcheck`; saved to `artifacts/eval/phase_3_7/healthcheck.json` |
+| Health | 2026-12-26 (Phase 4A): 17 PASS, 0 FAIL, 4 WARNING (the three below and the new training-throughput row: the speed falls to 84.9% when hot), 2 BLOCKED, 1 NOT TESTED. Earlier, 2026-12-21: 17 PASS, 0 FAIL, 3 WARNING (checkpoints, evaluation integrity, memory), 2 BLOCKED (context limits, neural accuracy), 1 NOT TESTED (capabilities not built). The day's first run showed 1 FAIL from a defect in the check itself: `pretrain dev` was read as a train split because "pretrain" contains "train". The check was fixed and a test added | `python -m research.llm_lab.healthcheck`; saved to `artifacts/eval/phase_3_7/healthcheck.json` |
 
 ## 3. Recommended architecture for the first Phase 4 run
 
@@ -65,7 +80,8 @@ What Phase 3.7 added:
 | Positions | learned for the first run; rotary as an ablation | rotary removes 262,144 parameters at T = 2,048 and costs 4% to 10% more time; its quality effect needs a run |
 | Tied embeddings | off for the first run; on as an ablation | saves 524,288 parameters (25% of 2,106,624); quality needs a run |
 | Gradient checkpointing | off for nano; on only for small | small at T = 2,048 with dropout 0.1 does not fit under the cap without it |
-| Precision | fp32 | bf16 changed nano's speed by −2% to +2%; not wired into training until a loss-parity check exists |
+| Precision | fp32 | Phase 4A: bf16 followed fp32's losses within 0.00047 over 40 updates, but it was 2% to 5% slower |
+| Compilation | off for the first run | `torch.compile` was 1.59 times faster over 25 updates (Phase 4A). Before training uses it, it needs a driver option, a test, a parity check and a smoke re-run |
 | Tokens per update | chosen by experiment, reached with accumulation | Phase 3 used 2,048 (nano) and 8,192 (small); at T = 2,048 one sequence is 2,048 tokens |
 
 As a configuration (field names as in `GPTConfig`):
@@ -79,13 +95,16 @@ As a configuration (field names as in `GPTConfig`):
 
 | Run | tokens/s | One pass over 84.5 M tokens |
 |---|---|---|
-| nano, T = 2,048, SDPA, dropout 0 | 38,815 | about 36 minutes |
-| small, T = 1,536, SDPA, dropout 0 | 15,493 | about 1.5 hours |
-| small, T = 2,048, SDPA, dropout 0 | 12,663 | about 1.9 hours |
+| nano, the configured update, cool (Phase 4A, the first minutes) | 37,260 | about 38 minutes |
+| nano, the configured update, hot (Phase 4A, after 9 minutes) | 31,628 | about 45 minutes |
+| small, T = 1,536, SDPA, dropout 0 (Phase 3.6, 5-step runs) | 15,493 | about 1.5 hours |
+| small, T = 2,048, SDPA, dropout 0 (Phase 3.6, 5-step runs) | 12,663 | about 1.9 hours |
 
-The token files built so far hold 27.5 M of these tokens; one pass over them alone takes about 12 minutes
-(section 4, item 3). These speeds come from 5-step runs on random tokens. A fanless laptop slows under sustained load. The
-first real run must log its own speed, and save `latest.pt` so a long run can stop and resume.
+The token files built so far hold 27.5 M of these tokens. The configured run makes one pass over them in
+about 13.4 minutes, from a cool start (Section 4, item 3; [PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md),
+Section 4). The small rows are still Phase 3.6's short runs on random tokens. The slowdown under sustained
+load was measured for nano only, so expect them to be slower than shown. The run saves `latest.pt` every
+250 updates, so a long run can stop and resume.
 
 ## 4. What is not ready
 
@@ -118,11 +137,11 @@ Items 1 to 4 were the Phase 3.6 blockers. Phase 3.7 resolved them, and the evide
    - the 933 chunks with at least half of their 13-word runs in pretrain train (`data/leakage.py`).
 
    The dev loss is reported with the exclusions, with the companies only, and without any.
-4a. **New in Phase 3.7: the speed was measured in degraded conditions.** The smoke test ran on battery (73%),
-   under memory pressure, and mostly in dark wake: the machine slept for most of the 964 s. Its median of
-   0.536 s per update (15,286 tokens/s) is about 2.5 times slower than the Phase 3.6 measurement for the same
-   shape. Re-time the run awake, on mains power (`caffeinate -i`), before planning it. Its 30-minute
-   estimate is an upper-side figure.
+4a. **Resolved in Phase 4A: the speed is re-timed.** The smoke test ran on battery (73%), under memory
+   pressure, and mostly in dark wake, and measured 15,286 tokens/s. Awake on mains power, under
+   `caffeinate -i`, the driver's update runs at 36,768 tokens/s on the real text. 15 minutes of the same
+   update fall from 37,260 to 31,628 tokens/s (84.9%) as the laptop heats up. The full run takes about
+   13.4 minutes, between 12.4 and 14.6 ([PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md)).
 5. **The benchmark is not held out.**
    - The 28 keys are public, and the companies come from the dev bucket.
    - A sealed benchmark from validation companies is planned in the roadmap, not built.
@@ -130,10 +149,10 @@ Items 1 to 4 were the Phase 3.6 blockers. Phase 3.7 resolved them, and the evide
 6. **The revenue rule for dataset v2 is a proposal.** The frozen datasets still take the largest revenue
    tag ([FINANCIAL_DATA_QUALITY.md](FINANCIAL_DATA_QUALITY.md)). Pretraining text is not affected; SFT
    targets built from revenue figures are.
-7. **Not measured at all:**
-   - sustained (thermal) throughput;
+7. **Measured in Phase 4A:** sustained (thermal) throughput, and bf16 loss parity over 40 updates.
+   **Still not measured:**
    - any quality effect of rotary positions, tied embeddings or dropout 0;
-   - bf16 loss parity.
+   - `torch.compile` beyond 25 updates: its sustained speed and its losses.
 8. **Out of scope by instruction:** reinforcement learning, a full Phase 4 run without approval, prices
    (no licensed source), and earnings surprises (no licensed analyst estimates).
 
@@ -141,14 +160,14 @@ Items 1 to 4 were the Phase 3.6 blockers. Phase 3.7 resolved them, and the evide
 
 | Condition | Status |
 |---|---|
-| Healthcheck: no FAIL | met (exit 0 on 2026-12-21, after the fix to the check in Section 2, and again on 2026-12-22) |
-| Full research test suite passes | met (857 passed on 2026-12-22) |
+| Healthcheck: no FAIL | met (exit 0 on 2026-12-26: PASS 17, FAIL 0, WARNING 4, BLOCKED 2, NOT TESTED 1. The new row, training throughput (4A), is a WARNING because the speed falls below 90% of its start once the laptop is hot) |
+| Full research test suite passes | met (879 passed on 2026-12-26) |
 | Every bench prompt fits the chosen window with the declared answer allowance | met at 2,048 (36 of 36) |
-| Memory and speed measured at that window | met (short runs) |
+| Memory and speed measured at that window | met (short runs in Phase 3.6; sustained for 15 minutes in Phase 4A) |
 | Training script accepts the options; smoke run and one-batch check pass | met (Phase 3.7 smoke test) |
 | Selection data cleaned of bench overlap, or reported both ways | met (both: 1,064 chunks excluded, and reported three ways) |
 | Token files cover the training text the run will read (now 27.5 M of 84.5 M tokens), or the run is sized to them | met (sized: 3,355 updates × 8,192 tokens) |
-| Speed re-timed with the machine awake on mains power | recommended, not met |
+| Speed re-timed with the machine awake on mains power | **met** (Phase 4A: 36,768 tokens/s on the real text; about 13.4 minutes for the run) |
 | The owner approves the run (the Phase 3.7 brief forbids starting full pretraining) | **not given** |
 
 ## 6. Learning roadmap
@@ -169,12 +188,15 @@ Each step has a document in this folder and something to do by hand.
 5. **Accumulation and checkpointing.** Show that k backward passes of loss / k equal one full-batch
    gradient; explain what checkpointing recomputes and why it cost 38% to 47% more time here.
 6. **Precision.** fp32, bf16 and fp16: range against precision, and why autocast keeps softmax,
-   normalisation and the loss in fp32.
-7. **Evaluation integrity.** [EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md): how a lenient grader
+   normalisation and the loss in fp32. Phase 4A measured the parity: same losses, but slower here.
+7. **Training performance.** [The guide](../guides/training_performance.md): count the FLOPs of one token,
+   time an asynchronous GPU correctly, read a throttling curve and budget a run. Then compute the
+   utilisation from the measured speed yourself: 18.0% of the measured ceiling.
+8. **Evaluation integrity.** [EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md): how a lenient grader
    becomes a hackable reward. Write one new attack and the legitimate variant it must not break.
-8. **Contamination and point-in-time data.** 13-gram overlap, dev and train exposure, acceptance time
+9. **Contamination and point-in-time data.** 13-gram overlap, dev and train exposure, acceptance time
    against filing date ([FINANCIAL_DATA_QUALITY.md](FINANCIAL_DATA_QUALITY.md)).
-9. **Next phases.**
+10. **Next phases.**
    - Phase 4 pretraining at a long window.
    - Then supervised fine-tuning with the loss on the answer tokens only. This is the "small supervised
      run once a model can see its inputs" that the repair brief names as the next experiment.
@@ -191,11 +213,12 @@ Each step has a document in this folder and something to do by hand.
 .venv-research/bin/python -m research.llm_lab.training.long_context --only memory   # re-measure memory and speed (MPS, minutes)
 .venv-research/bin/python -m research.llm_lab.hybrid --demo                     # the rules pipeline and the blocked neural stage
 .venv-research/bin/python -m research.llm_lab.training.pretrain --smoke          # the readiness smoke test (at most 50 updates)
+caffeinate -i .venv-research/bin/python -m research.llm_lab.training.throughput  # Phase 4A: speed, sustained, variants, bf16 (MPS, about 20 minutes)
 ```
 
 ## 8. Budget
 
-$50 available, **$0 spent**. Nothing was bought and no paid API was called. Phase 3.6 downloaded nothing.
+$50 available, **$0 spent**. Nothing was bought and no paid API was called. Phase 3.6 and Phase 4A downloaded nothing.
 Phase 3.7 downloaded 435 files from SEC EDGAR, free public records, under the registry's `sec_edgar` approval:
 215 filing summaries and 220 income-statement pages, 38,113,160 bytes in all. They were used to check the
 revenue rules against the statements companies presented. The first Phase 4 run needs none of these: it runs on this laptop with data already on disk.

@@ -50,6 +50,10 @@ How to read it:
 | [E30](#e30-reward-v2-against-reward-v1-on-corrupted-answers) | Reward v2 against reward v1 on corrupted answers | positive |
 | [E31](#e31-the-deterministic-layer-in-16-real-world-situations) | The deterministic layer in 16 real-world situations | finding |
 | [E32](#e32-the-phase-4-smoke-test) | The Phase 4 smoke test | positive (mechanics only) |
+| [E33](#e33-one-text-for-three-questions-a-current-defect-or-an-old-result) | One text for three questions: a current defect or an old result? | finding: historical; two display defects fixed |
+| [E34](#e34-the-phase-4-updates-speed-awake-on-mains-power-and-for-15-minutes) | The Phase 4 update's speed, awake on mains power, and for 15 minutes | finding |
+| [E35](#e35-which-changes-make-the-update-faster) | Which changes make the update faster? | mixed |
+| [E36](#e36-does-bf16-change-the-first-40-updates) | Does bf16 change the first 40 updates? | positive for parity, negative for speed |
 
 ---
 
@@ -425,7 +429,7 @@ is in [docs/evaluation/](../evaluation/).
     - every benchmark prompt fits 2,048 tokens with 128 left for the answer;
     - 98.2% of SFT training conversations fit whole.
 - **Verdict.** Finding. A 2,048-token window is affordable for nano. The numbers come from short runs;
-  sustained speed under heat is not measured.
+  the sustained speed under heat was measured later, in E34.
 - **Reproduce.** `research.llm_lab.training.long_context`. Details:
   [CONTEXT_WINDOW_EXPLAINED.md](../evaluation/CONTEXT_WINDOW_EXPLAINED.md).
 
@@ -637,6 +641,83 @@ fix. Results are under `artifacts/eval/phase_3_7/`. The overview is in
 - **Verdict.** Positive for the mechanics only. No model worth evaluating was trained. The speed
   (15,286 tokens/s) was measured while the machine slept on battery, so it must be re-timed before the run.
 - **Details:** [PHASE_4_READINESS.md](../evaluation/PHASE_4_READINESS.md).
+
+---
+
+## Phase 4A: the inconsistency and training performance
+
+No model was trained in Phase 4A. The benchmark's three real-text parts made 130 updates, at most 50 each,
+each from fresh weights and none kept. Its long part runs on random tokens. Results are under `artifacts/eval/phase_4a/`. The overview is in
+[PHASE_4A_RESULTS.md](../evaluation/PHASE_4A_RESULTS.md).
+
+### E33. One text for three questions: a current defect or an old result?
+
+- **Question.** The bench terminal once printed one generated text for QMB-001, QMB-010 and QMB-028 with
+  `nano_gpt:best`, while the healthcheck says every prompt is blocked before generation. Does the text
+  come from a remaining defect, cached output, an old session, or historical results?
+- **Design.** Fresh processes with an empty bytecode cache, driven through a pseudo-terminal. The current
+  tree and the Phase 3.5 tree ran against the same checkpoint, with every forward pass of the model
+  counted per command. The saved reports and the running processes were read as well.
+- **Result.**
+  - Current tree: all three blocked (2,016, 1,722 and 2,084 tokens + 160 > 64), with 0 forward passes in
+    every command, and 28 of 28 blocked in the full run.
+  - Phase 3.5 tree: the same text for all three. The first command made 4,480 forward passes, and the next
+    two reused that run from the session's memory.
+  - The text is in the reports saved before the repair, and today only under `nano_gpt:best@truncate`.
+  - No bench session was running.
+- **Verdict.** Finding: a historical result. Two display defects that made it look current were fixed.
+  The terminal labelled blocked scenarios `FAIL  score 0.000`. The preflight script's transcript mode
+  took their empty outputs for identical answers and raised the Phase 3.5 alarm (exit 2).
+- **Details:** [PHASE_4A_RESULTS.md](../evaluation/PHASE_4A_RESULTS.md), Section 1.
+
+### E34. The Phase 4 update's speed, awake on mains power, and for 15 minutes
+
+- **Question.** How fast does the configured Phase 4 update run when the laptop is awake on mains power,
+  and does the speed hold for the length of the run?
+- **Baseline.** Two earlier figures:
+  - 38,815 tokens/s (Phase 3.6: 5-update runs on random tokens, one pass of 3 sequences);
+  - 15,286 (the Phase 3.7 smoke test: on battery and mostly asleep).
+- **Result.**
+  - The driver's own `train()` on the real text: 36,768 tokens/s, a median of 0.2228 s per update of 8,192
+    tokens.
+  - 15 minutes of the same update: 37,260 tokens/s early and 31,628 over the last 3 minutes (84.9%). The
+    speed fell in two steps, at 6 and at 8.5 minutes. macOS's thermal state went from nominal to fair at
+    7.5 minutes.
+  - 0.521 TFLOP/s, 18.0% of the measured fp32 ceiling (2.898). Timed alone, the fused attention kernel
+    takes 73% of a pass.
+  - The full run of 3,355 updates: about 13.4 minutes (12.4 to 14.6).
+- **Verdict.** Finding. The smoke test's speed was 2.4 times too low, and Phase 3.6's was 5% high for the
+  configured update. A plan for this laptop must use the speed after it heats up.
+- **Details:** [PHASE_4A_RESULTS.md](../evaluation/PHASE_4A_RESULTS.md), Sections 3.1 to 3.3 and 4.
+
+### E35. Which changes make the update faster?
+
+- **Question.** Which single change speeds up the configured update: the pass count, the attention, the
+  precision, the optimizer kernel, the host syncs, compilation, or the device?
+- **Baseline.** The configured update, measured first and again last in the same session: 35,245 and
+  36,161 tokens/s, a drift of 2.6%.
+- **Result.**
+  - `torch.compile`: 1.59 times the speed, and 1.70 together with fused AdamW and one sync. The memory and
+    the first loss were the same.
+  - Hand-written attention: 0.86 times. The CPU: 0.78 times.
+  - bf16, fused AdamW, one host sync, 1 pass or 4 passes: 0.98 to 1.03 times, inside the drift.
+  - 4 passes of 1 sequence hold 451 MiB, against 869 MiB for the configured 2 passes.
+- **Verdict.** Mixed. Compilation is the one large gain. It is not adopted for the first run, because it
+  changes the code path the smoke test verified and it was measured for 25 updates only. Every small
+  change is inside the noise.
+- **Details:** [PHASE_4A_RESULTS.md](../evaluation/PHASE_4A_RESULTS.md), Section 3.4.
+
+### E36. Does bf16 change the first 40 updates?
+
+- **Question.** With bf16 autocast, does training from the same weights on the same batches follow fp32,
+  and is it faster?
+- **Baseline.** fp32 on the same 40 real-text batches, with the same learning-rate schedule.
+- **Result.**
+  - Losses within 0.00047 at every update (mean 0.00019).
+  - Dev loss 7.36854, against 7.36862.
+  - bf16 was 4.6% slower in this pair of runs, and 1.7% slower among the variants.
+- **Verdict.** Positive for parity, negative for speed. The first run stays in fp32.
+- **Details:** [PHASE_4A_RESULTS.md](../evaluation/PHASE_4A_RESULTS.md), Section 3.5.
 
 ---
 

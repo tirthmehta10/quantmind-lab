@@ -20,7 +20,8 @@ ourselves, with Claude as an optional fallback instead of the main engine.
 | 3.5 | Evaluation before training: QuantMind Bench, a verifier with named reasons, an interactive terminal | **Done**: 28 financial scenarios on real SEC and BLS data (one synthetic fixture and one synthetic edit, both labelled), keys checked by an independent recomputation; the verifier judges 435 of 435 planted wrong and rewritten answers correctly. The saved checkpoints pass 0 of 28 (they read 64 characters of 1,084 to 2,082-character prompts) and are at or below guessing on multiple choice: no financial ability shown |
 | 3.6 | Diagnosis and repair before training: why every model gave one answer, a strict context policy, checkpoint persistence, long-context options, a strict verifier, data-quality checks | **Done**: the 28 prompts share one 64-character ending, so the 64-token models were given one identical input (silent truncation); a prompt that does not fit is now blocked before generation and counted, never cut. The verifier 0.1 accepted a note to the grader in 28 of 28 cases and a wrong answer line before the right one in 22 of 22; the strict verifier refuses all 298 such attacks and still passes 90 legitimate variants (705 of 705). Measured on this laptop: all bench prompts fit 2,048 BPE tokens with room for the answer, and a nano GPT training step at T = 2,048 (fused attention, dropout 0) holds 1.2 GB and runs at 38,815 tokens/s in short runs. 151 robustness variants, a contamination scan (nothing in any train split), a research-only hybrid demo and a healthcheck. No model was trained |
 | 3.7 | Data quality, the instruction format, reward engineering and Phase 4 readiness | **Done**: every data item has an inventory row and a licence decision. Two revenue rules were tested against 194 income statements, and neither is reliable where they disagree, so a versioned corrections table records the figure each statement presents; the frozen datasets are unchanged. A contamination audit leaves 2 companies, 933 pretraining chunks and 347 QA records out of checkpoint selection. An instruction format with 13 tasks: a pilot of 100 records (94 real, 6 synthetic), and 24,270 training and 3,102 development records converted. Before its fixes, the grounding check refused 64 of 26,810 held-out human references in error (0.239%); 62 were fixed and 2 remain. Reward v2 on held-out corrupted answers: false acceptance 0.0718% (RL dev) and 0.0346% (RL train), where v1 accepts 88%; false rejection 0.36% and 0%. 14 briefing fixtures, 16 real-world scenarios, nine learning guides, and a smoke test of the Phase 4 setup that passed every check. "Held out" means held out from the rule-writing: every figure is from train or development splits, and the sealed test splits were not opened. No fine-tuning and no RL; the smoke test's 43 updates are the only training |
-| 4 | Pretraining a small GPT; Hugging Face model loading | Planned |
+| 4A | Before the Phase 4 run: the identical-output symptom traced, and the training speed measured | **Done**: the identical text for three questions is a historical Phase 3.5 result. The current code calls the model 0 times for the 28 blocked prompts, and two display defects that made the old symptom look current were fixed. Awake on mains power, the driver's update runs at 36,768 tokens/s on the real text. Over 15 minutes the fanless laptop slows from 37,260 to 31,628 tokens/s (84.9%), so the run takes about 13.4 minutes. `torch.compile` was 1.59 times faster in a short run. bf16 followed fp32 within 0.00047 over 40 updates, but was slower. Nothing else changed the speed measurably. A learning guide and a healthcheck row. No model was trained |
+| 4 | Pretraining a small GPT; Hugging Face model loading | Planned: ready once the owner approves the first run |
 | 5 | Supervised fine-tuning, LoRA / QLoRA (MLX) | Planned |
 | 6 | Reward engineering, GRPO experiments | Planned |
 | 7 | Evaluation harness, optimisation, local inference, bot integration behind a flag | Planned |
@@ -39,7 +40,7 @@ From the repository root:
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                      # all lab tests (857, under a minute)
+.venv-research/bin/python -m pytest                                      # all lab tests (879, under a minute)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm     # train (~2 s)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm --device mps --no-save
 ```
@@ -50,6 +51,7 @@ Learning material: [Phase 1: tokenizer and bigram](docs/01_tokenizer_and_bigram.
 [Phase 3.5: evaluating financial answers](docs/evaluation/LEARNING_GUIDE.md),
 [Phase 3.6: diagnosis and repair](docs/evaluation/PHASE_3_6_ROOT_CAUSE_ANALYSIS.md),
 [Phase 3.7: results](docs/evaluation/PHASE_3_7_RESULTS.md),
+[Phase 4A: results](docs/evaluation/PHASE_4A_RESULTS.md),
 [guide: the financial knowledge graph](docs/guides/financial_knowledge_graph.md).
 Phase 3.7 guides, each with the maths, a worked example and code that a test runs:
 [dataset engineering](docs/guides/dataset_engineering.md),
@@ -61,6 +63,7 @@ Phase 3.7 guides, each with the maths, a worked example and code that a test run
 [context windows](docs/guides/context_windows.md),
 [supervised fine-tuning](docs/guides/supervised_fine_tuning.md),
 [RL prerequisites](docs/guides/rl_prerequisites.md).
+Phase 4A guide, in the same form: [training performance](docs/guides/training_performance.md).
 Research notes: [analysis of two papers](docs/research/PAPER_ANALYSIS.md),
 [references](docs/research/REFERENCES.md),
 [experiment register](docs/research/EXPERIMENTS.md),
@@ -134,6 +137,14 @@ which they never change:
 `data.quality --statements` is the one Phase 3.7 step that uses the network. It fetched the income
 statements the revenue check reads: 435 SEC files, 38.1 MB, now on disk.
 
+Phase 4A, training performance. It needs the Apple GPU and keeps no model: each real-text part stops at
+50 updates or fewer, and the long part runs on random tokens. It writes `artifacts/eval/phase_4a/`:
+
+```bash
+caffeinate -i .venv-research/bin/python -m research.llm_lab.training.throughput                    # every part, about 20 minutes
+caffeinate -i .venv-research/bin/python -m research.llm_lab.training.throughput --only sustained   # one part: conditions, roof, parts, real, variants, sustained, parity
+```
+
 ---
 
 ## Layout
@@ -198,7 +209,7 @@ Phase 3: the data platform
   graph/kg.py                   knowledge graph: DuckDB stores edges, NetworkX walks them
   configs/scaling_study.json    every setting of the study
   configs/scaling_study_*.json  its follow-ups: second seed, 24,000 steps, 100 MB, the order-6 baseline
-  docs/guides/                  one learning guide per component: the graph, and nine from Phase 3.7
+  docs/guides/                  one learning guide per component: the graph, nine from Phase 3.7, one from Phase 4A
   docs/research/                paper analysis, references, experiment register, limitations,
                                 architecture and designs
   docs/ROADMAP.md               status and next milestones
@@ -241,6 +252,11 @@ Phase 3.7: data quality, instructions and rewards
   training/pretrain.py          the Phase 4 pretraining driver and its smoke test
   configs/pretrain_nano_2048.json   the Phase 4 run settings
   docs/data/                    inventory, licensing, contamination, instruction design, briefing schema
+
+Phase 4A: training performance
+  training/throughput.py        the speed of the Phase 4 update: real text, sustained, one change at a time, bf16
+  tests/test_throughput.py      its arithmetic, its limits, and that it times the driver's own update
+  docs/guides/training_performance.md   FLOPs, timing an asynchronous GPU, throttling, a run's budget
 ```
 
 Planned additions keep the same split: `data/sources/prices.py`, `quant/models/`
@@ -310,13 +326,14 @@ Planned additions keep the same split: `data/sources/prices.py`, `quant/models/`
 | Memory | 16 GB unified, shared by CPU and GPU; macOS needs ~4–5 GB, so ~10–11 GB is realistic for models |
 | Disk | 460 GB, 241 GB free |
 | Python | 3.14.4 (Homebrew); `uv` available |
-| PyTorch | 2.15.0, MPS available: 2.9 TFLOP/s fp32 matmul (CPU: 2.1) |
+| PyTorch | 2.15.0, MPS available: 2.9 TFLOP/s fp32 matmul (CPU: 2.1); 12.2 in bf16 (Phase 4A) |
 | MLX | 0.32.5, GPU device: 5.4 TFLOP/s |
 
 No NVIDIA GPU, so no CUDA, which rules out `bitsandbytes` QLoRA and
 Unsloth. On this Mac, quantised fine-tuning goes through MLX instead.
 The MacBook Air has no fan and will throttle on long runs, so plan
-training jobs in short sessions.
+training jobs in short sessions. Phase 4A measured it: the Phase 4 update
+lost 15% of its speed after 8 minutes, in two steps.
 
 ### What fits in 16 GB (estimates; check before every download)
 
@@ -418,6 +435,19 @@ Documents:
 - [data documents](docs/data/): inventory, licensing, contamination, instruction design, briefing schema
 - [Phase 4 readiness](docs/evaluation/PHASE_4_READINESS.md), updated
 
+**Phase 4A (done): before the run.** No model was trained.
+
+- **The old symptom.** The identical text for different questions came from the Phase 3.5 code and its
+  reports, not from the current code, a cache or an old session. Two display defects that made it look
+  current were fixed.
+- **The speed.** 36,768 tokens/s on the real text, awake on mains power. Over 15 minutes it falls to 84.9%
+  as the laptop heats up, so the run takes about 13.4 minutes.
+- **What would make it faster.** `torch.compile`, by 1.59 times in a short run; it needs a test and a
+  parity check before training uses it. bf16 trains like fp32 over 40 updates, but is slower here.
+
+Documents: [results](docs/evaluation/PHASE_4A_RESULTS.md), [guide](docs/guides/training_performance.md),
+[Phase 4 readiness](docs/evaluation/PHASE_4_READINESS.md), updated.
+
 **Phase 3b: prices.** Blocked on a decision about the price source (see
 [the roadmap](docs/research/ARCHITECTURE_AND_ROADMAP.md), section 9). With
 prices: labels, price-based factors, and the first walk-forward test of the
@@ -425,7 +455,7 @@ baselines and of each factor.
 
 **Phase 4: Pretraining and Hugging Face.** The setup is chosen and its smoke test passed
 ([readiness](docs/evaluation/PHASE_4_READINESS.md)): the nano shape at T = 2,048, BPE-4,096 and 8,192
-tokens per update. Before the run: re-time it on mains power, and the owner's approval. Sized by the Phase 3 scaling
+tokens per update. Phase 4A re-timed it on mains power: about 13.4 minutes. Before the run: the owner's approval. Sized by the Phase 3 scaling
 study: BPE tokens, 100 MB of text, and the nano GPT trained for half an hour
 and more (saved at intervals) before any larger model, because training time
 was the limit and the larger model did not pay for its cost. Target: beat

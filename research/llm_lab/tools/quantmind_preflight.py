@@ -106,12 +106,17 @@ def financial_check(rows, rule_output=None):
 def transcript(path):
     text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
     # Never execute any transcript text or print raw shell commands.
-    captured = re.findall(r"bench> why nano_gpt:best (\d+)\n.*?\n    output   (.*?)\n    because", text, re.S)
+    captured = re.findall(r"bench> why nano_gpt:best (\d+)\n.*?\n    output   (.*?)\n    because  (\w+)", text, re.S)
     if not captured:
         raise ValueError("No printed nano_gpt:best examples found")
-    cases = {cid for cid, _ in captured}
-    distinct = len({response for _, response in captured})
-    print(f"Transcript only. {len(cases)} displayed questions, {distinct} distinct output(s).")
+    # Since Phase 3.6 a prompt that does not fit is blocked before generation (reason context_overflow):
+    # such a question has no response, so it is counted apart and never compared as an identical one.
+    blocked = {cid for cid, _, code in captured if code == "context_overflow"}
+    generated = [(cid, response) for cid, response, code in captured if code != "context_overflow"]
+    cases = {cid for cid, _ in generated}
+    distinct = len({response for _, response in generated})
+    print(f"Transcript only. {len(cases | blocked)} displayed questions: {len(blocked)} blocked before generation, "
+          f"{distinct} distinct output(s) among the {len(cases)} generated.")
     compared = re.findall(r"^  QMB-(\d+)\s+\S+\s+pass\s+fail 0\.00\s*$", text, re.M)
     print("Scenarios showing rules pass and GPT fail with 0.00:", len(set(compared)))
     table = re.search(r"quantmind-bench [^\n]+ \| QMB-023\n(.*?)How to answer", text, re.S)
@@ -127,6 +132,9 @@ def transcript(path):
     if len(cases) > 1 and distinct == 1:
         print("BLOCKED  Identical responses on different displayed questions.")
         return 2
+    if blocked and not cases:
+        print("NOT RUN  Every displayed question was blocked before generation (context_overflow): no response to compare.")
+        return 1
     return 0
 
 

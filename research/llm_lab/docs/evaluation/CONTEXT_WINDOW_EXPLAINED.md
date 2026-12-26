@@ -166,7 +166,10 @@ files built so far hold its first 120 MB, 27.5 million tokens, about 12 minutes 
 
 These speeds come from 5-step runs. A fanless laptop slows down under sustained load, so plan for more,
 and checkpoint (Section 2 of [MODEL_REPAIR_GUIDE.md](MODEL_REPAIR_GUIDE.md)) so a long run can stop and
-resume.
+resume. Phase 4A measured the slowdown for the configured nano update (4 sequences in 2 passes). It ran
+at 37,260 tokens/s for the first minutes and at 31,628 after 9 minutes, 84.9% of the start. That makes
+one pass over 84.5 M tokens about 38 to 45 minutes ([PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md),
+Section 3.2).
 
 ## 5. Recommendation for Phase 4
 

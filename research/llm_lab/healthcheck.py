@@ -1,5 +1,5 @@
 """
-One command that says what works, what is broken, and what has never been tested (Phase 3.6; Phase 3.7 rows added).
+One command that says what works, what is broken, and what has never been tested (Phase 3.6; Phase 3.7 and 4A rows added).
 
     .venv-research/bin/python -m research.llm_lab.healthcheck
     .venv-research/bin/python -m research.llm_lab.healthcheck --json     # the same, as JSON on stdout
@@ -43,6 +43,7 @@ ARTIFACTS = LAB / "artifacts"
 DATASETS = ARTIFACTS / "datasets"
 EVAL = ARTIFACTS / "eval" / "phase_3_6"
 EVAL37 = ARTIFACTS / "eval" / "phase_3_7"
+EVAL4A = ARTIFACTS / "eval" / "phase_4a"
 STATUSES = ("PASS", "FAIL", "WARNING", "BLOCKED", "NOT TESTED")
 ML_LIBRARIES = ("torch", "mlx", "transformers", "peft", "trl")   # the repository's own definition (test_guards.py, test_char_lm.py);
                                                                 # numpy and pandas are production dependencies of yfinance
@@ -439,6 +440,35 @@ def smoke_test():
     return ("PASS" if s["passed"] and not failed else "FAIL"), detail, {}
 
 
+def training_throughput():
+    """Phase 4A: the speed re-timed awake on mains power, and the share of it a long run keeps on this fanless laptop."""
+    path = EVAL4A / "throughput.json"
+    if not path.exists():
+        return "NOT TESTED", "no Phase 4A throughput measurement saved (run training.throughput)", {}
+    r = json.loads(path.read_text())
+    real, sustained, c = r.get("real"), r.get("sustained", {}), r.get("conditions_start", {})
+    if not real or not sustained.get("ok"):
+        return "NOT TESTED", "the Phase 4A measurement lacks its real-text or its sustained part (run training.throughput)", {}
+    s = sustained["summary"]
+    on_mains, awake, low_power = "'AC Power'" in (c.get("power") or ""), bool(c.get("sleep_prevented")), c.get("low_power_mode") == "1"
+    states = sorted({t for _, t in sustained.get("thermal", []) if t is not None})
+    budget = r.get("budget", {})
+    hot = budget.get("at the late (hot) sustained speed", {}).get("total_minutes")
+    curve = budget.get("along the sustained curve, from a cool start", {}).get("total_minutes")
+    run = (f"the full run: {curve} min from a cool start, {hot} min at the hot speed" if curve is not None
+           else f"the full run at the hot speed: {hot} min")
+    detail = (f"measured {c.get('time', '?')}: {real['tokens_per_second']:,} tokens/s on the real text ({real['updates']} updates); "
+              f"sustained {s['early_tokens_per_second']:,} -> {s['late_tokens_per_second']:,} tokens/s over {s['seconds'] / 60:.0f} min "
+              f"({100 * s['late_over_early']:.1f}%), thermal states {states}; mains power {on_mains}, sleep prevented {awake}, "
+              f"Low Power Mode {low_power}; {run}")
+    data = {"tokens_per_second": real["tokens_per_second"], "late_over_early": s["late_over_early"],
+            "full_run_minutes": curve if curve is not None else hot}
+    if not real.get("losses_finite", False):
+        return "FAIL", "a real-text update gave a non-finite loss. " + detail, data
+    degraded = not on_mains or not awake or low_power
+    return ("WARNING" if degraded or s["late_over_early"] < 0.9 else "PASS"), detail, data
+
+
 def missing():
     return "NOT TESTED", ("not built or not run yet: full pretraining, supervised fine-tuning, LoRA and reinforcement learning (not started, "
                           "by instruction); any measurement of a model on the scenarios; licensed market prices, news and analyst "
@@ -456,6 +486,7 @@ CHECKS = [
     ("data", "instruction data (3.7)", instruction_data), ("data", "quality and contamination audits (3.7)", audits),
     ("answers", "anti-hallucination validator (3.7)", validator), ("answers", "reward v2 (3.7)", reward_v2),
     ("evaluation", "real-world scenarios (3.7)", scenarios_check), ("models", "Phase 4 smoke test (3.7)", smoke_test),
+    ("resources", "training throughput (4A)", training_throughput),
     ("production", "WhatsApp guards", whatsapp_guards), ("roadmap", "missing capabilities", missing),
 ]
 
@@ -466,7 +497,7 @@ def run_all() -> list[Check]:
 
 def report(checks: list[Check]) -> str:
     width = max(len(c.name) for c in checks)
-    lines = ["QuantMind Lab healthcheck (Phase 3.7)", ""]
+    lines = ["QuantMind Lab healthcheck (Phase 4A)", ""]
     for c in checks:
         lines.append(f"  {c.status:10}  {c.name:{width}}  {c.detail}")
     counts = {s: sum(1 for c in checks if c.status == s) for s in STATUSES}

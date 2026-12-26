@@ -120,17 +120,25 @@ class Desk:
         """Checkpoints under the historical truncating policy (`NAME@truncate`)."""
         return [n for n in self.factories if n.endswith("@truncate")]
 
+    @staticmethod
+    def state(verdict: Verdict) -> str:
+        """PASS, FAIL, or BLOCKED: a scenario the model was never called on has no answer to fail."""
+        return "BLOCKED" if verdict.parsed.get("blocked") else "PASS" if verdict.passed else "FAIL"
+
     def verdict_lines(self, verdict: Verdict, output: str) -> list[str]:
         mark = lambda x: "-" if x is None else f"{x:g}"
         names = [n for n in ("syntax", "answer", "citation", "evidence", "calculation", "format") if n in verdict.checks]
-        lines = [f"  {verdict.scenario_id}  {'PASS' if verdict.passed else 'FAIL'}  score {verdict.score:.3f}",
+        blocked = verdict.parsed.get("blocked", False)
+        written = "(not generated: the model was not called)" if blocked else output.strip().replace("\n", "\n             ") or "(nothing)"
+        lines = [f"  {verdict.scenario_id}  {self.state(verdict)}  " + ("not scored" if blocked else f"score {verdict.score:.3f}"),
                  "    checks   " + "   ".join(f"{name} {mark(verdict.checks[name])}" for name in names),
-                 "    output   " + (output.strip().replace("\n", "\n             ") or "(nothing)")]
+                 "    output   " + written]
         read = verdict.parsed.get("read", {})
         if "base" in read:
             lines.append(f"    read     {read['value']:,.6g} in {UNITS[read['unit']].words}; cited: {', '.join(verdict.parsed['cited']) or 'nothing'}")
         for n, reason in enumerate(verdict.reasons):
-            lines.append(f"    {'because' if n == 0 else '       '}  {reason.code}: {reason.detail}")
+            detail = reason.detail.removeprefix(f"{reason.code}: ")             # a blocked reason's detail repeats its code
+            lines.append(f"    {'because' if n == 0 else '       '}  {reason.code}: {detail}")
         return lines
 
     # ----------------------------------------------------------- commands
@@ -240,7 +248,8 @@ class Desk:
         a, b = self.run_all(args[0]), self.run_all(args[1])
         self.write(f"  {'scenario':9} {'category':26} {a.solver:>18} {b.solver:>18}")
         for s in self.scenarios:
-            cell = lambda r: "pass" if r.verdicts[s.id].passed else f"fail {r.verdicts[s.id].score:.2f}"
+            cell = lambda r: ("blocked" if r.verdicts[s.id].parsed.get("blocked") else
+                              "pass" if r.verdicts[s.id].passed else f"fail {r.verdicts[s.id].score:.2f}")
             self.write(f"  {s.id:9} {s.category:26} {cell(a):>18} {cell(b):>18}")
         c = runner.compare(a, b, self.scenarios)
         self.write(f"  both pass {len(c['both'])}, only {a.solver} {len(c['only_a'])}, only {b.solver} {len(c['only_b'])}, neither {len(c['neither'])}")
@@ -262,9 +271,11 @@ class Desk:
             old = result.verdicts[s.id]
             checks = " ".join(mark(v.checks[c]) for c in ("answer", "evidence", "calculation", "format"))
             note = f"   (0.1: {'PASS' if old.passed else 'FAIL'})" if old.passed != v.passed else ""
-            self.write(f"  {s.id}  {'PASS' if v.passed else 'FAIL'}  {v.score:.3f}  [{checks}]  {', '.join(dict.fromkeys(v.codes()))}{note}")
+            score = "  -  " if v.parsed.get("blocked") else f"{v.score:.3f}"                # never scored: no answer was written
+            self.write(f"  {s.id}  {self.state(v)}  {score}  [{checks}]  {', '.join(dict.fromkeys(v.codes()))}{note}")
+        blocked = f"; blocked {len(result.blocked)} (the model was not called)" if result.blocked else ""
         self.write(f"  passed {result.strict_passed() if result.strict else result.passed()} of {len(self.scenarios)} (strict); "
-                   f"{result.passed()} under version 0.1")
+                   f"{result.passed()} under version 0.1{blocked}")
 
     def do_why(self, args: list[str]) -> None:
         names = [a for a in args if a in self.factories or a == "reference"]

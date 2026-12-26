@@ -141,10 +141,18 @@ The historical run is kept, labelled `@truncate`, so the Phase 3.5 numbers still
 
 So the check still finds the defect wherever it is present, and the default path no longer contains it.
 
+**Phase 4A: the transcript mode corrected.** The script's second mode, `--log`, reads a saved transcript of
+the bench terminal. It counted the empty output of a blocked scenario as a response. So a transcript of the
+repaired code, in which the model was never called, raised the same "Identical responses" blocker (exit 2)
+as a Phase 3.5 transcript. Blocked questions are now counted apart. A transcript in which every displayed
+question was blocked ends with "NOT RUN" (exit 1), and a Phase 3.5 transcript still exits 2
+([PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md), Section 1).
+
 ## 7. Commands
 
 ```bash
 .venv-research/bin/python -B research/llm_lab/tools/quantmind_preflight.py --trace    # baseline: exit 2 (blocker); now exit 1 (model not called)
+.venv-research/bin/python -B research/llm_lab/tools/quantmind_preflight.py --log FILE  # a saved terminal transcript: exit 2 if one text answers different questions, 1 if every question was blocked
 .venv-research/bin/python -m research.llm_lab.bench.context                           # the per-checkpoint audit
 .venv-research/bin/python -m research.llm_lab.bench                                   # terminal: context nano_gpt:best QMB-023
 .venv-research/bin/python -m research.llm_lab.healthcheck                             # PASS / FAIL / WARNING / BLOCKED / NOT TESTED

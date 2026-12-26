@@ -48,12 +48,21 @@ Two rules govern the whole roadmap:
   - a pretraining driver and its smoke test.
 
   [Phase 3.7 results](evaluation/PHASE_3_7_RESULTS.md)
+- Before the Phase 4 run (Phase 4A):
+  - the identical-output symptom traced to the Phase 3.5 code and its reports, and two display defects
+    fixed;
+  - the training speed measured: 36,768 tokens/s on the real text, 84.9% of the early speed after
+    15 minutes, about 13.4 minutes for the run;
+  - one change at a time, and bf16 against fp32;
+  - a learning guide on training performance.
+
+  [Phase 4A results](evaluation/PHASE_4A_RESULTS.md)
 
 ## In progress
 
 | Work | State | Next step |
 |---|---|---|
-| Extended financial GPT pretraining | First extended runs recorded: 24,000 steps on 10 MB and on 100 MB. Phase 3.7 built the driver for a 2,048-token window and smoke-tested it | Re-time the speed on mains power. Then, with the owner's approval, the nano run at T = 2,048: 3,355 updates of 8,192 tokens, one pass over the 27.5 M tokens on disk ([readiness](evaluation/PHASE_4_READINESS.md)) |
+| Extended financial GPT pretraining | First extended runs recorded: 24,000 steps on 10 MB and on 100 MB. Phase 3.7 built the driver for a 2,048-token window and smoke-tested it. Phase 4A measured its speed: about 13.4 minutes for the run | With the owner's approval, the nano run at T = 2,048: 3,355 updates of 8,192 tokens, one pass over the 27.5 M tokens on disk ([readiness](evaluation/PHASE_4_READINESS.md)) |
 | Historical stock price ingestion | Blocked on a licensed source; eight providers reviewed; contracts and label code tested on synthetic prices | Choose a source whose terms permit model training, then build `data/sources/prices.py` |
 | Point-in-time quantitative training datasets | Factor panel built from statement figures and macro series | Return labels and price-based factors, as soon as prices exist; an earnings-surprise factor from figures already collected |
 

@@ -238,9 +238,10 @@ research/llm_lab/
   data/instruct.py  build_instruct_pilot.py   instruction format, pilot, SFT conversion             built (3.7)
   eval/grounding.py  reward_v2.py  scenarios.py   anti-hallucination check; reward v2; scenarios    built (3.7)
   briefing.py  training/pretrain.py   briefing schema and renderer; pretraining driver          built (3.7)
-  tests/                        one test file per module                   857 tests
+  training/throughput.py        training speed: real text, sustained, one change at a time  built (4A)
+  tests/                        one test file per module                   879 tests
   docs/01, 02, 03               learning guides, one per phase             built
-  docs/guides/                  one guide per component (knowledge graph; nine from 3.7)  built
+  docs/guides/                  one guide per component (knowledge graph; nine from 3.7; one from 4A)  built
   docs/data/                    inventory, licensing, contamination, instructions, briefing  built (3.7)
   docs/research/                paper analysis; this document              built
   docs/evaluation/              QF-Bench analysis, benchmark, tests, guide built
@@ -297,8 +298,8 @@ only after an explicit decision by the maintainer, and only where the licence al
 1. A decision on the price source (section 9, row 1). With prices: `data/sources/prices.py`, labels, price-based factors, and the
    first honest test of whether any factor ranks returns.
 2. Earnings-surprise factor (needs earnings per share collected from the statement figures we already hold).
-3. Phase 4, first run, once the owner approves it: re-time the speed on mains power, then the nano GPT at
-   T = 2,048, 3,355 updates of 8,192 tokens over the 27.5 M tokens on disk
+3. Phase 4, first run, once the owner approves it: the nano GPT at T = 2,048, 3,355 updates of 8,192
+   tokens over the 27.5 M tokens on disk, about 13.4 minutes as measured in Phase 4A
    ([readiness](../evaluation/PHASE_4_READINESS.md)); and one small open model scored on the same validation
    text.
 4. Put `data.ingest --run` on a daily schedule once the pilot runs have been reviewed.

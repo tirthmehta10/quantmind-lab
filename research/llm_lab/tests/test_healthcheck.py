@@ -1,5 +1,5 @@
 """
-Tests for the healthcheck (research/llm_lab/healthcheck.py), Phase 3.6 rows and the Phase 3.7 additions.
+Tests for the healthcheck (research/llm_lab/healthcheck.py), Phase 3.6 rows and the Phase 3.7 and 4A additions.
 
     .venv-research/bin/python -m pytest research/llm_lab/tests/test_healthcheck.py
 """
@@ -153,3 +153,35 @@ def test_the_validator_row_counts_fixed_and_remaining_false_rejections_from_the_
     write(4)
     status, detail, _ = hc.validator()
     assert status == "WARNING" and "the rows hold 3 false rejections, the summary 4" in detail
+
+
+def test_the_throughput_row_needs_a_measurement_awake_on_mains_power_that_holds_its_speed(tmp_path, monkeypatch):
+    monkeypatch.setattr(hc, "EVAL4A", tmp_path)
+    assert hc.training_throughput()[0] == "NOT TESTED"
+
+    def save(power="Now drawing from 'AC Power'", sleep_prevented=True, share=0.97, finite=True):
+        result = {"conditions_start": {"time": "t", "power": power, "sleep_prevented": sleep_prevented, "low_power_mode": "0"},
+                  "real": {"tokens_per_second": 40_000, "updates": 50, "losses_finite": finite},
+                  "sustained": {"ok": True, "thermal": [[0.0, 0], [30.0, 1]],
+                                "summary": {"early_tokens_per_second": 40_000, "late_tokens_per_second": round(40_000 * share),
+                                            "late_over_early": share, "seconds": 900.0}},
+                  "budget": {"at the late (hot) sustained speed": {"total_minutes": 12.5}}}
+        (tmp_path / "throughput.json").write_text(json.dumps(result))
+
+    save()
+    status, detail, data = hc.training_throughput()
+    assert status == "PASS" and "40,000 tokens/s" in detail and "12.5 min" in detail and data["late_over_early"] == 0.97
+    save(power="Now drawing from 'Battery Power'")
+    assert hc.training_throughput()[0] == "WARNING"                              # the Phase 3.7 smoke test's conditions
+    save(sleep_prevented=False)
+    assert hc.training_throughput()[0] == "WARNING"
+    save(share=0.85)
+    assert hc.training_throughput()[0] == "WARNING"                              # throttled by more than 10% over the run
+    save(finite=False)
+    assert hc.training_throughput()[0] == "FAIL"
+    save()
+    result = json.loads((tmp_path / "throughput.json").read_text())
+    result["budget"]["along the sustained curve, from a cool start"] = {"total_minutes": 11.9}
+    (tmp_path / "throughput.json").write_text(json.dumps(result))
+    status, detail, data = hc.training_throughput()
+    assert "11.9 min from a cool start, 12.5 min at the hot speed" in detail and data["full_run_minutes"] == 11.9

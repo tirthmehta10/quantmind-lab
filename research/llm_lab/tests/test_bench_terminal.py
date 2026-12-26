@@ -11,9 +11,11 @@ artifacts/ and say nothing about the lab's real models.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 import torch
@@ -194,3 +196,49 @@ def test_historical_runs_are_offered_beside_the_strict_ones_and_labelled(tmp_pat
     tail = (schema.render_prompt(view) + "\n\n")[-16:]                               # the last 16 characters: the end of the answer format
     assert historical.shown(view) == "".join(c if c in tokenizer.stoi else "?" for c in tail) and tail.endswith("show it.\n\n")
     assert strict.inspect(view).status == "context_overflow" and strict.shown(view) is None
+
+
+def test_why_scores_and_compare_show_a_blocked_scenario_as_blocked_not_failed(tmp_path):
+    """A scenario the model was never called on has no answer to fail: every view says BLOCKED, and gives the reason once."""
+    _save_checkpoints(tmp_path / "artifacts")
+    session = Session(tmp_path, tmp_path / "artifacts")
+    why = session.do("why tiny:best 23")
+    assert "QMB-023  BLOCKED  not scored" in why and "(not generated: the model was not called)" in why
+    assert "FAIL" not in why and why.count("context_overflow") == 1                  # was "context_overflow: context_overflow: ..."
+    scores = session.do("scores tiny:best")
+    assert scores.count("BLOCKED") == 28 and "FAIL" not in scores and "0.000" not in scores
+    assert "blocked 28 (the model was not called)" in scores
+    compared = session.do("compare rules tiny:best")
+    assert compared.count("blocked") == 28 and "fail 0.00" not in compared
+
+
+def _preflight():
+    """The preflight script from the Phase 3.6 repair brief, loaded from its file (tools/ is not a package)."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "quantmind_preflight.py"
+    spec = importlib.util.spec_from_file_location("quantmind_preflight", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_preflight_transcript_check_tells_identical_answers_from_questions_never_run(tmp_path, capsys):
+    """
+    The same three questions, typed as the brief's transcript shows them. Truncated (the Phase 3.5 behaviour), the
+    untrained model writes one text for all three: a real blocker, exit 2. Strict, nothing is generated: before
+    Phase 4A the check read the three empty outputs as one identical response and reported the same blocker.
+    """
+    root = tmp_path / "artifacts"                                                     # the check looks for nano_gpt:best by name
+    tokenizer = CharTokenizer.train("Answer: 0123456789.,-% cannot be determined conflict Evidence r\n")
+    tokenizer.save(root / "tokenizers" / "nano_gpt.json")
+    (root / "checkpoints" / "nano_gpt").mkdir(parents=True)
+    cfg = GPTConfig(vocab_size=tokenizer.vocab_size, block_size=16, n_embd=16, n_head=2, n_layer=1, ff_dim=32, dropout=0.0)
+    torch.manual_seed(0)
+    torch.save({"state_dict": QuantMindNanoGPT(cfg).state_dict(), "model_config": asdict(cfg)}, root / "checkpoints" / "nano_gpt" / "best.pt")
+    preflight = _preflight()
+    for policy, code, finding in (("truncate", 2, "BLOCKED  Identical responses"), ("strict", 1, "NOT RUN  Every displayed question was blocked")):
+        session = Session(tmp_path, root, policy=policy)
+        typed = ("why nano_gpt:best 1", "why nano_gpt:best 10", "why nano_gpt:best 28", "open 23")
+        log = tmp_path / f"{policy}.txt"
+        log.write_text("".join(f"\nbench> {line}\n" + session.do(line) for line in typed), encoding="utf-8")
+        assert preflight.transcript(log) == code, policy
+        assert finding in capsys.readouterr().out, policy

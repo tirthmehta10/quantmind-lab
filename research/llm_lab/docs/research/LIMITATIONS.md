@@ -222,11 +222,25 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
 - **Reward v1 cannot read the instruction format.** It refuses 50.40% of the pilot's correct answers, so
   the pilot can be scored only by v2.
 - **Support is not truth.** A figure copied correctly from a wrong source document passes.
-- **The Phase 4 speed is not settled.** The smoke test ran at 15,286 tokens per second, on battery, under
-  memory pressure and mostly in dark wake (the machine slept for most of the run). Phase 3.6's short runs
-  measured 38,815. It must be re-timed awake on mains power before the run is planned.
+- **The Phase 4 speed was measured in degraded conditions.** The smoke test ran at 15,286 tokens per
+  second, on battery, under memory pressure and mostly in dark wake (the machine slept for most of the
+  run). Phase 4A re-timed it awake on mains power: 36,768 tokens per second (Section 13).
 
-## 13. Unresolved research questions
+## 13. Limitations of the Phase 4A measurements
+
+- **One machine, one afternoon.** A fanless laptop's speed depends on the room, the surface it stands on
+  and the background load. The 15% slowdown after 8 minutes is this afternoon's figure.
+- **Small differences are not resolved.** The configured update differed by 2.6% between its first and
+  last measurements, so the variants within about 3% of it cannot be told apart.
+- **`torch.compile` is measured briefly.** It ran 25 updates from a cool machine, with default settings.
+  Its sustained speed, and its losses after the first update, are not measured.
+- **bf16 parity covers 40 updates.** It says nothing about the end of a long run.
+- **macOS's thermal state is coarse and lags the speed.** The speed fell more than a minute before it
+  changed, and the chip's temperature was not read.
+- **The pieces of a pass are timed alone.** They over-count a pass by about 14%, so their shares are a
+  guide, not an exact split.
+
+## 14. Unresolved research questions
 
 1. Does the nano GPT overtake the n-gram on 100 MB when it trains for half an hour or longer, or does it
    level off first?

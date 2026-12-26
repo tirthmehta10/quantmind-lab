@@ -292,7 +292,7 @@ These are known, measured where possible, and not fixed in this phase:
 | Capability | Blocked on |
 |---|---|
 | Any measurement of a model of ours: financial ability, hallucination rate, behaviour in the scenarios | A model that can read the prompts: the Phase 4 run, then fine-tuning. Both need the owner's approval |
-| The Phase 4 pretraining run | A re-timing on mains power, and the owner's approval |
+| The Phase 4 pretraining run | A re-timing on mains power (done in Phase 4A), and the owner's approval |
 | Reinforcement learning | A supervised baseline, and a fresh held-out set for reward v2's rules |
 | Returns, price-based factors, and briefings on real prices | A licensed price source: an account (Alpaca) or a purchase, either of which is the owner's decision |
 | 10-Q, 8-K and earnings-release text | A size estimate, then approval if it is over ~2 GB |
@@ -308,7 +308,8 @@ These are known, measured where possible, and not fixed in this phase:
 
 ## 7. Recommended next actions
 
-1. **Re-time the smoke test** with the machine awake on mains power:
+1. **Re-time the smoke test** (done in Phase 4A: 36,768 tokens/s on the real text, about 13.4 minutes
+   for the run; [PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md)) with the machine awake on mains power:
    `caffeinate -i .venv-research/bin/python -m research.llm_lab.training.pretrain --smoke`. The owner then
    decides on the first Phase 4 run: 3,355 updates over the 27.5 M tokens on disk.
 2. **Build new reward tasks** that the rules have never seen, for example from filings after the

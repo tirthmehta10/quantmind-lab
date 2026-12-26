@@ -295,7 +295,9 @@ holding only one micro-batch at a time.
   without a training run. On this device neither is faster.
 - **Mixed precision.** bf16 autocast gave the small shape 21% more tokens per second at T = 512, falling to
   6% at T = 1,536, and changed nano's speed by −2% to +2%. It is measured only, and not wired into
-  training: a loss-parity check against fp32 must come first.
+  training: a loss-parity check against fp32 must come first. Phase 4A ran that check on the configured
+  update. Over 40 updates bf16 followed fp32 within 0.00047 in loss, and it was 2% to 5% slower, so
+  training stays in fp32 ([PHASE_4A_RESULTS.md](PHASE_4A_RESULTS.md), Section 3.5).
 
 **Command.**
 
