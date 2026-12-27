@@ -175,7 +175,8 @@ the 24,270 converted records, and measure on dev records from companies not in t
 ## 5. Limitations
 
 - **No SFT trainer exists in the lab yet.** This guide is the recipe, not a result. Phase 5 needs a pretrained
-  base model first (Phase 4, awaiting approval). Fine-tuning a model that has not been pretrained teaches it
+  base model first. Phase 4B trained the first one ([pretraining.md](pretraining.md)); it predicts 10-K text
+  but answers no benchmark question. Fine-tuning a model that has not been pretrained teaches it
   little more than the format.
 - **One example memorises; it does not learn.** The numbers above check the machinery only.
 - **Byte tokens and text role tags** keep the example self-contained. The Phase 4 model uses BPE-4096, and a

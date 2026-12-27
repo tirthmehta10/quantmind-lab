@@ -75,6 +75,20 @@ THE GUARDS
     sealed test data              unreachable: only the train and dev token files are opened,
                                   through TokenStream, which calls data.locked.guard
 
+PROGRESS (Phase 4B). Every log_interval updates a line gives the update's loss,
+the mean over the last log_interval updates and its perplexity e^loss, the
+gradient norm, the rate, the tokens processed so far, the recent speed, MPS
+memory, the wall-clock time so far and the time left at the recent speed. Each
+row of the history also keeps the memory after its update; each evaluation
+keeps the dev perplexity, the tokens processed and the wall-clock time.
+
+CHECKPOINTS OF A RUN. best.pt (the weights dev liked best) and latest.pt (the
+full state, every save_interval) are rewritten as a run goes. --keep-every N
+also keeps latest.pt as step_<n>.pt at every multiple of N and at the last
+step, each with the full state, so the final state and the trajectory stay on
+disk. A new run refuses a directory that already holds a run's best.pt or
+latest.pt: --resume continues that run, or choose another --checkpoint-dir.
+
 THE SMOKE TEST (--smoke). At most SMOKE_MAX_STEPS = 50 optimizer steps, all
 legs together. A plan that needs more is refused before any file is read.
 
@@ -454,6 +468,13 @@ class MemoryMonitor:
             self.allocated = max(self.allocated, torch.mps.current_allocated_memory())
             self.driver = max(self.driver, torch.mps.driver_allocated_memory())
 
+    def current(self) -> dict:
+        """Memory right now, for one row of the history: tensors and the Metal driver, in MB (None off MPS)."""
+        if not self.mps:
+            return {"mps_allocated_mb": None, "mps_driver_mb": None}
+        return {"mps_allocated_mb": round(torch.mps.current_allocated_memory() / MB, 1),
+                "mps_driver_mb": round(torch.mps.driver_allocated_memory() / MB, 1)}
+
     def report(self) -> dict:
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         rss_bytes = rss if sys.platform == "darwin" else rss * 1024        # macOS reports bytes, Linux kilobytes
@@ -522,6 +543,44 @@ def resume(path: Path, model, optimizer, batches: torch.Generator, data: Data, m
 # --------------------------------------------------------------------------- #
 #  The loop
 # --------------------------------------------------------------------------- #
+def perplexity(loss: float) -> float:
+    """e^loss: the number of equally likely tokens the model is as unsure as. Infinite past e^700 instead of an OverflowError."""
+    return math.exp(loss) if loss < 700 else float("inf")
+
+
+def clock(seconds: float) -> str:
+    """Seconds as m:ss, or h:mm:ss past an hour."""
+    s = int(round(seconds))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def progress(rows: list[dict], step: int, stop: int, cfg: PretrainConfig, tokens_per_update: int, wall: float,
+             history: list[dict]) -> dict:
+    """
+    The figures of one progress line, after the update at `step`. Loss,
+    perplexity and speed are means over the last log_interval updates (one
+    batch is noise). Time left: the updates still to make at that recent speed,
+    plus the evaluations still due at the last evaluation's cost.
+    """
+    recent = rows[-cfg.log_interval:]
+    seconds = sum(r["seconds"] for r in recent) / len(recent)
+    loss = sum(r["loss"] for r in recent) / len(recent)
+    evals_left = sum(1 for s in range(step + 1, stop + 1) if s % cfg.eval_interval == 0 or s == stop)
+    eval_seconds = history[-1]["eval_seconds"] if history else 0.0
+    return {"mean_loss": loss, "perplexity": perplexity(loss), "updates_averaged": len(recent),
+            "tokens_processed": (step + 1) * tokens_per_update, "tokens_per_second": tokens_per_update / seconds,
+            "elapsed_seconds": wall, "seconds_left": (stop - step - 1) * seconds + evals_left * eval_seconds}
+
+
+def progress_line(row: dict, p: dict) -> str:
+    memory = (f"  MPS {row['mps_allocated_mb']:,.0f} MB tensors, {row['mps_driver_mb']:,.0f} MB driver"
+              if row.get("mps_driver_mb") is not None else "")
+    return (f"step {row['step']:6d}  loss {row['loss']:.4f} (mean of {p['updates_averaged']}: {p['mean_loss']:.4f}, perplexity "
+            f"{p['perplexity']:,.1f})  grad-norm {row['grad_norm']:.3f}  lr {row['lr']:.2e}  {row['seconds']:.3f} s | "
+            f"{p['tokens_processed']:,} tokens, {p['tokens_per_second']:,.0f} tokens/s{memory} | {clock(p['elapsed_seconds'])} "
+            f"elapsed, about {clock(p['seconds_left'])} left")
+
+
 def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, stop: int | None = None,
           resume_from: str | Path | None = None, checkpoint_dir: str | Path | None = None, keep_steps: Iterable[int] = (),
           data: Data | None = None, device_note: str | None = None, say: Callable[..., None] = print) -> dict:
@@ -573,6 +632,8 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
     hook = model.register_forward_hook(monitor.sample)            # after each forward: every activation for backward is alive
     sync = torch.mps.synchronize if device.type == "mps" else (lambda: None)
     keep = set(keep_steps)
+    wall_before, leg_start = state.get("wall_seconds", 0.0), time.perf_counter()
+    elapsed = lambda: wall_before + time.perf_counter() - leg_start          # wall-clock seconds of the run, every leg
     model.train()
     try:
         while True:
@@ -580,15 +641,20 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
             if (step % cfg.eval_interval == 0 or step == stop) and not evaluated:
                 t0 = time.perf_counter()
                 row = {"step": step, **dev_loss(model, data.dev, cfg, device, data.byte_lengths)}
-                row.update(eval_seconds=round(time.perf_counter() - t0, 3), train_seconds=round(state["train_seconds"], 3))
+                row.update(dev_perplexity=perplexity(row["dev_loss"]), tokens_processed=step * B * T,
+                           eval_seconds=round(time.perf_counter() - t0, 3), train_seconds=round(state["train_seconds"], 3),
+                           wall_seconds=round(elapsed(), 3))
                 state["history"].append(row)
                 improved = state["best"] is None or row["dev_loss"] < state["best"]["dev_loss"]
                 if improved:
                     state["best"] = {"step": step, "dev_loss": row["dev_loss"], "dev_bits_per_byte": row["dev_bits_per_byte"]}
                     save_best(ckpt_dir / "best.pt", model, row, data, model_cfg, cfg)
-                say(f"step {step:6d}  dev {row['dev_loss']:.4f} nats/token ({row['dev_bits_per_byte']:.4f} bits/byte, "
-                    f"{row['dev_tokens']:,} tokens, {row['eval_seconds']:.1f} s){'  * best' if improved else ''}")
+                say(f"step {step:6d}  dev {row['dev_loss']:.4f} nats/token, perplexity {row['dev_perplexity']:,.1f} "
+                    f"({row['dev_bits_per_byte']:.4f} bits/byte, {row['dev_tokens']:,} tokens, {row['eval_seconds']:.1f} s) | "
+                    f"{row['tokens_processed']:,} tokens trained, {clock(row['wall_seconds'])} elapsed"
+                    f"{'  * best' if improved else ''}")
             if step > start and (step % cfg.save_interval == 0 or step == stop or step in keep):
+                state["wall_seconds"] = round(elapsed(), 3)
                 for name in ["latest.pt"] + ([f"step_{step:06d}.pt"] if step in keep else []):
                     save_latest(ckpt_dir / name, model, optimizer, batches, step, state, data, model_cfg, cfg)
             if step == stop:
@@ -602,17 +668,19 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
             seconds = time.perf_counter() - t0
             monitor.sample()
             check_finite(step, loss, grad_norm)
-            state["steps"].append({"step": step, "loss": loss, "grad_norm": grad_norm, "lr": lr, "seconds": round(seconds, 4)})
+            state["steps"].append({"step": step, "loss": loss, "grad_norm": grad_norm, "lr": lr, "seconds": round(seconds, 4),
+                                   **monitor.current()})
             state["train_seconds"] += seconds
             if step == start:
                 say(f"first update: x {tuple(x.shape)}, micro-batch ({B // k}, {T}), logits ({B // k}, {T}, {V}); loss {loss:.4f} "
                     f"(ln V {math.log(V):.4f}; expected at initialisation {expected:.4f})" if step == 0 else
                     f"first update after resuming: x {tuple(x.shape)}, loss {loss:.4f}")
             if step < start + 3 or (step + 1) % cfg.log_interval == 0:
-                say(f"step {step:6d}  loss {loss:.4f}  grad-norm {grad_norm:.3f}  lr {lr:.2e}  {seconds:.3f} s")
+                say(progress_line(state["steps"][-1], progress(state["steps"], step, stop, cfg, B * T, elapsed(), state["history"])))
             step += 1
     finally:
         hook.remove()
+    state["wall_seconds"] = round(elapsed(), 3)
     return {"model": model, "optimizer": optimizer, "data": data, "state": state, "start": start, "stop": stop,
             "rows_before": rows_before, "device": device, "device_note": device_note, "memory": monitor.report(),
             "checkpoint_dir": ckpt_dir}
@@ -689,7 +757,8 @@ def run_report(run: dict, model_cfg: GPTConfig, cfg: PretrainConfig) -> dict:
         "dev_view": view_summary(data.dev), "dev_exclusions": data.exclusions,
         "history": state["history"], "steps": state["steps"], "steps_run_here": here, "best": state["best"],
         "dev_without_exclusions_at_stop": {"step": run["stop"], **without},
-        "timing": timing(here, cfg.batch_size * model_cfg.block_size), "memory": run["memory"],
+        "timing": timing(here, cfg.batch_size * model_cfg.block_size), "wall_seconds": state.get("wall_seconds"),
+        "memory": run["memory"],
         "checkpoints": sorted(str(p) for p in run["checkpoint_dir"].glob("*.pt")), "sample": sample,
     }
 
@@ -1086,8 +1155,12 @@ def main(argv=None) -> int:
     ap.add_argument("--resume-from", type=Path, help="continue from this checkpoint")
     ap.add_argument("--checkpoint-dir", type=Path)
     ap.add_argument("--report", type=Path, help="where to write the run's JSON report")
+    ap.add_argument("--keep-every", type=int, help="also keep latest.pt as step_<n>.pt at every multiple of this step "
+                                                   "and at the last one (each copy has the full training state)")
     ap.add_argument("--approved", action="store_true", help="the owner approved a training run of more than 50 updates")
     args = ap.parse_args(argv)
+    if args.keep_every is not None and args.keep_every < 1:
+        raise SystemExit("--keep-every must be at least 1")
 
     model_cfg, cfg = load_config(args.config)
     if args.seed is not None:
@@ -1110,11 +1183,16 @@ def main(argv=None) -> int:
                          "(PHASE_4_READINESS.md, section 5); pass --approved once it is given.")
     device, note = pick_device(cfg.device, cfg.fallback_device)
     prepare_device(device, cfg)
+    ckpt_dir = lab_path(args.checkpoint_dir or cfg.checkpoint_dir)
     resume_from = args.resume_from
     if args.resume and resume_from is None:
-        resume_from = lab_path(args.checkpoint_dir or cfg.checkpoint_dir) / "latest.pt"
-    run = train(model_cfg, cfg, device=device, stop=stop, resume_from=resume_from, checkpoint_dir=args.checkpoint_dir,
-                device_note=note)
+        resume_from = ckpt_dir / "latest.pt"
+    if resume_from is None and any((ckpt_dir / name).exists() for name in ("latest.pt", "best.pt")):
+        raise SystemExit(f"{ckpt_dir} already holds the checkpoints of a run, and a new run would overwrite them. "
+                         "Pass --resume to continue that run, or choose another --checkpoint-dir.")
+    keep = sorted(set(range(args.keep_every, stop + 1, args.keep_every)) | {stop}) if args.keep_every else ()
+    run = train(model_cfg, cfg, device=device, stop=stop, resume_from=resume_from, checkpoint_dir=ckpt_dir,
+                keep_steps=keep, device_note=note)
     report = run_report(run, model_cfg, cfg)
     path = write_json(args.report or lab_path(cfg.out_dir) / f"{cfg.name}_metrics.json", report)
     timing_row = report["timing"]

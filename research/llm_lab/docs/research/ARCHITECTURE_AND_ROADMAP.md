@@ -73,7 +73,8 @@ which data caused which behaviour, and each has its own way of leaking the futur
 | Instruction format quantmind-instruct/1 (3.7) | built | 13 tasks; pilot of 100 records (94 real, 6 synthetic); 24,270 train and 3,102 dev records converted and valid |
 | Grounding check and reward v2 (3.7) | built | false acceptance on corrupted answers 0.0718% (RL dev) and 0.0346% (RL train), against 88% for reward v1; false rejection 0.36% and 0%. Held out from the rule-writing, not test sets |
 | Briefing schema and renderer (3.7) | built | 14 of 14 synthetic fixtures; 16 of 16 real-world scenarios against the code |
-| Pretraining driver (3.7) | built | smoke test of the Phase 4 setup: every check passed in 43 updates; the full run is not started |
+| Pretraining driver (3.7) | built | smoke test of the Phase 4 setup: every check passed in 43 updates; used for the first run in Phase 4B |
+| First pretraining run (4B) | trained | nano at T = 2,048: 3,355 updates, 27.5 M tokens from the first 120 MB, 12.8 minutes; val 1.247 bits per byte, behind the n-gram fitted to the same text (0.940); its window holds every benchmark prompt, and it answers none |
 
 ## 3. Research findings in one page
 
@@ -202,7 +203,7 @@ what the starting model already knew.
 | **3** | Data platform, four pipelines, graph, ingestion, scaling study | **Done**, except items listed under 3b |
 | **3.5–3.7** | Evaluation before training; diagnosis and repair; data quality, the instruction format, grounding, reward v2 and the Phase 4 smoke test | **Done** |
 | **3b** | Daily prices and corporate actions → labels, price factors, first walk-forward of baselines and single factors; earnings-surprise factor; daily ingestion on a schedule | Blocked on the price-source decision (section 9) |
-| **4** | Pretraining sized by the scaling study: BPE tokens, 100 MB, the nano GPT for half an hour and more (saved at intervals), then nano with a longer context at equal time, before any larger model. Phase 3.7 fixed the first run: nano at T = 2,048, 3,355 updates of 8,192 tokens; score one small open model from Hugging Face on the same validation text. In parallel on the quant side: ARIMA and boosted trees | The GPT beats Kneser-Ney order 8 on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported with the three repetition groups; trees beat the best single factor |
+| **4** | Pretraining sized by the scaling study: BPE tokens, 100 MB, the nano GPT for half an hour and more (saved at intervals), then nano with a longer context at equal time, before any larger model. Phase 3.7 fixed the first run: nano at T = 2,048, 3,355 updates of 8,192 tokens. Phase 4B ran it: 1.247 bits per byte on validation, short of updates. Next: more updates, then score one small open model from Hugging Face on the same validation text. In parallel on the quant side: ARIMA and boosted trees | The GPT beats Kneser-Ney order 8 fitted to the same text (0.954 bits per byte on validation for 100 MB; 0.940 for the 120 MB of Phase 4B) with a paired interval that excludes zero, reported with the three repetition groups; trees beat the best single factor |
 | **5** | Supervised fine-tuning with LoRA (MLX) on the instruction set; base model scored first | Fine-tuned model beats the base model on the instruction dev set; reward on RL dev tasks recorded |
 | **6** | Track A (GRPO) on the reward tasks; simulator; Track B only if 3b and 4 delivered a ranker worth trading | RL beats its supervised baseline on held-out tasks |
 | **7** | Final evaluation on the sealed test splits (opened once, with a logged reason), local inference, and the bot using our model behind a flag with Claude as fallback | A written evaluation, and the production self-check still passing |
@@ -239,9 +240,10 @@ research/llm_lab/
   eval/grounding.py  reward_v2.py  scenarios.py   anti-hallucination check; reward v2; scenarios    built (3.7)
   briefing.py  training/pretrain.py   briefing schema and renderer; pretraining driver          built (3.7)
   training/throughput.py        training speed: real text, sustained, one change at a time  built (4A)
-  tests/                        one test file per module                   879 tests
+  training/coverage.py  eval/pretrain_eval.py  eval/svg_charts.py  demos/playground_bpe.py   text a run reads; the run's evaluation; charts; BPE playground  built (4B)
+  tests/                        one test file per module                   932 tests
   docs/01, 02, 03               learning guides, one per phase             built
-  docs/guides/                  one guide per component (knowledge graph; nine from 3.7; one from 4A)  built
+  docs/guides/                  one guide per component (knowledge graph; nine from 3.7; one each from 4A and 4B)  built
   docs/data/                    inventory, licensing, contamination, instructions, briefing  built (3.7)
   docs/research/                paper analysis; this document              built
   docs/evaluation/              QF-Bench analysis, benchmark, tests, guide built
@@ -289,7 +291,7 @@ only after an explicit decision by the maintainer, and only where the licence al
 | # | Decision | Options | Current position |
 |---|---|---|---|
 | 1 | **Daily prices** (unblocks Phase 3b and most of the quant work) | (a) Alpaca Basic, $0: needs an account and key; its newest data terms forbid AI training and were described as not yet applying to this plan. (b) Sharadar, $39 for one month: delisted companies, actions and index membership in one file; terms explicitly allow training one's own predictive models; raw data must be deleted after cancelling, derived features may be kept. (c) EODHD, $19.99 a month: cheapest; terms silent on training and retention | Open. (a) is the first candidate if the terms on the day allow it; if money is spent, (b) is the one whose terms say yes in writing. Either way the terms are re-read on the day: all were rewritten in the two months before this was written |
-| 2 | More filing text for pretraining | EDGAR-CORPUS test files, 0.92 GB; training files, 7.4 GB | Not now. On 100 MB the limit was training time, not text, and 270 MB of training text already on disk is unused (`docs/03`, section 8). Revisit when a run on the full 370 MB stops improving |
+| 2 | More filing text for pretraining | EDGAR-CORPUS test files, 0.92 GB; training files, 7.4 GB | Not now. On 100 MB, and again in Phase 4B, the limit was training updates, not text, and 250 MB of the 370 MB of training text on disk has never been read: Phase 4B read the first 120 MB (`docs/03`, section 8). Revisit when a run on the full 370 MB stops improving |
 | 3 | Link more former index members | SEC Financial Statement Data Sets, about 0.6 GB | Low priority: at most 54 tickers |
 | 4 | Weekly renewal of the SEC bulk archives | about 3 GB per renewal | Manual for now; daily increments are small |
 
@@ -298,10 +300,10 @@ only after an explicit decision by the maintainer, and only where the licence al
 1. A decision on the price source (section 9, row 1). With prices: `data/sources/prices.py`, labels, price-based factors, and the
    first honest test of whether any factor ranks returns.
 2. Earnings-surprise factor (needs earnings per share collected from the statement figures we already hold).
-3. Phase 4, first run, once the owner approves it: the nano GPT at T = 2,048, 3,355 updates of 8,192
-   tokens over the 27.5 M tokens on disk, about 13.4 minutes as measured in Phase 4A
-   ([readiness](../evaluation/PHASE_4_READINESS.md)); and one small open model scored on the same validation
-   text.
+3. Phase 4, second run, once the owner approves it: the same 27.5 M tokens in 13,420 updates of one
+   2,048-token sequence, about 14 minutes, to test whether the first run (Phase 4B) was short of updates
+   ([Phase 4B results](../evaluation/PHASE_4B_RESULTS.md), section 8); and one small open model scored on the
+   same validation text.
 4. Put `data.ingest --run` on a daily schedule once the pilot runs have been reviewed.
 5. The extraction step for quoted supplier, customer and competitor sentences from 10-K text.
 6. New tasks that reward v2's rules have never seen, so its false-acceptance rate can be measured on a

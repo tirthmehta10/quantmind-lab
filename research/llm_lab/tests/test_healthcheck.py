@@ -1,5 +1,5 @@
 """
-Tests for the healthcheck (research/llm_lab/healthcheck.py), Phase 3.6 rows and the Phase 3.7 and 4A additions.
+Tests for the healthcheck (research/llm_lab/healthcheck.py), Phase 3.6 rows and the Phase 3.7, 4A and 4B additions.
 
     .venv-research/bin/python -m pytest research/llm_lab/tests/test_healthcheck.py
 """
@@ -22,9 +22,83 @@ def test_a_check_that_crashes_is_a_failure_with_its_reason():
     assert c.status == "FAIL" and "RuntimeError: disk on fire" in c.detail
 
 
-def test_capabilities_that_were_not_run_are_never_reported_as_passing():
+def test_capabilities_that_were_not_run_are_never_reported_as_passing(monkeypatch):
+    from research.llm_lab.bench import solvers
+    monkeypatch.setattr(solvers, "checkpoint_paths", lambda *a, **k: {})               # no checkpoint reads a whole prompt
     assert hc.neural_accuracy()[0] == "BLOCKED"
     assert hc.missing()[0] == "NOT TESTED"
+
+
+def test_neural_accuracy_is_measured_once_a_checkpoint_reads_whole_prompts(tmp_path, monkeypatch):
+    """A tiny BPE checkpoint whose window holds every prompt, and whose first token is always end-of-text."""
+    from dataclasses import asdict
+
+    import torch
+
+    from research.llm_lab.bench import schema, solvers
+    from research.llm_lab.bench.schema import render_prompt
+    from research.llm_lab.models.gpt import GPTConfig, QuantMindNanoGPT
+    from research.llm_lab.tokenizer.bpe import bytes_tokenizer
+    from research.llm_lab.training import checkpointing as ck
+    scenarios, _ = schema.load_suite()
+    window = max(len(render_prompt(s).encode("utf-8")) for s in scenarios) + 2 + solvers.NEW_TOKENS_BPE + 8   # byte tokens
+    tok_path = tmp_path / "datasets" / "pretrain" / "v1" / "tokenizers" / "bpe4096.json"
+    bytes_tokenizer().save(tok_path)
+    cfg = GPTConfig(vocab_size=257, block_size=window, n_embd=16, n_head=2, n_layer=1, ff_dim=32)
+    torch.manual_seed(0)
+    ck.save(tmp_path / "checkpoints" / "pretrain_nano_2048" / "best.pt", model=QuantMindNanoGPT(cfg), model_config=asdict(cfg),
+            step=4, metrics={}, tokenizer=ck.tokenizer_identity(tok_path, 257), dataset={"path": "tiny"})
+    original_paths, original_forward = solvers.checkpoint_paths, QuantMindNanoGPT.forward
+
+    def end_first(self, idx, targets=None):
+        logits, loss = original_forward(self, idx, targets)
+        logits = logits.clone()
+        logits[..., 256] = 1e9                                                          # end-of-text first: an empty answer
+        return logits, loss
+
+    monkeypatch.setattr(solvers, "checkpoint_paths", lambda *a, **k: original_paths(tmp_path))
+    monkeypatch.setattr(QuantMindNanoGPT, "forward", end_first)
+    status, detail, data = hc.neural_accuracy()
+    n = len(scenarios)
+    assert status == "WARNING" and data == {"checkpoint": "pretrain_nano_2048:best", "passed": 0, "scenarios": n, "empty": n}
+    assert f"reads all {n} prompts whole" in detail and "no_answer_line" in detail and "no instruction tuning" in detail
+
+
+def _pretraining_run(root, stop=10, loss=1.0, finite_logits=True, resumed=True, checks=True, score=True):
+    """The files a Phase 4B run and its evaluation leave in artifacts/eval/phase_4b, reduced to what the row reads."""
+    report = {"run_config": {"steps": 10, "batch_size": 2}, "model_config": {"block_size": 8}, "stop_step": stop,
+              "wall_seconds": 90.0, "best": {"step": stop, "dev_bits_per_byte": 1.5},
+              "steps": [{"loss": loss, "grad_norm": 0.5} for _ in range(stop)]}
+    (root / "run_report.json").write_text(json.dumps(report))
+    if checks:
+        (root / "checkpoints.json").write_text(json.dumps({"files": {"best.pt": {"logits_finite": True}, "latest.pt": {"logits_finite": finite_logits}},
+                                                           "resume": {"next_batch_matches_replay": resumed}}))
+    if score:
+        (root / "score.json").write_text(json.dumps({
+            "models": {"final": {"val": {"bits_per_byte": 1.25}}, "ngram_120MB": {"val": {"bits_per_byte": 0.94}}},
+            "paired": {"val": {"final minus ngram_120MB": {"difference": 0.31, "ci95": [0.28, 0.33], "a_better": False, "b_better": True}}}}))
+
+
+def test_the_pretraining_row_reports_the_run_and_fails_only_on_broken_results(tmp_path, monkeypatch):
+    monkeypatch.setattr(hc, "EVAL4B", tmp_path)
+    assert hc.pretraining_run()[0] == "NOT TESTED"
+    _pretraining_run(tmp_path)
+    status, detail, data = hc.pretraining_run()
+    assert status == "PASS" and "10 of 10 updates, 160 tokens" in detail and "the n-gram is better" in detail       # behind is not broken
+    assert data["val_bits_per_byte"] == 1.25 and data["tokens"] == 160
+    _pretraining_run(tmp_path, stop=6)
+    assert hc.pretraining_run()[0] == "WARNING" and "stopped before the planned end" in hc.pretraining_run()[1]
+    for f in ("checkpoints.json", "score.json"):
+        (tmp_path / f).unlink()
+    _pretraining_run(tmp_path, checks=False, score=False)
+    assert hc.pretraining_run()[1].endswith("not saved yet: checkpoint checks, evaluation")
+    _pretraining_run(tmp_path, loss=float("nan"))
+    assert hc.pretraining_run()[0] == "FAIL"
+    _pretraining_run(tmp_path, finite_logits=False)
+    status, detail, _ = hc.pretraining_run()
+    assert status == "FAIL" and "non-finite logits from latest.pt" in detail
+    _pretraining_run(tmp_path, resumed=False)
+    assert hc.pretraining_run()[0] == "FAIL"
 
 
 def test_isolation_passes_here_and_fails_when_production_imports_the_lab(tmp_path, monkeypatch):

@@ -442,6 +442,45 @@ def test_mps_requested_falls_back_to_cpu_when_it_is_not_available(tmp_path, data
     assert math.isfinite(report["dev_without_exclusions_at_stop"]["dev_loss"])
 
 
+def test_progress_figures_by_hand(tmp_path, dataset):
+    cfg = config(tmp_path, dataset, log_interval=2, eval_interval=4)
+    rows = [{"step": s, "loss": loss, "seconds": t} for s, loss, t in ((0, 9.0, 3.0), (1, 2.0, 1.0), (2, 4.0, 3.0))]
+    p = pt.progress(rows, step=2, stop=12, cfg=cfg, tokens_per_update=64, wall=30.0, history=[{"step": 0, "eval_seconds": 5.0}])
+    assert p["updates_averaged"] == 2 and p["mean_loss"] == 3.0 and p["perplexity"] == pytest.approx(math.exp(3.0))  # last 2
+    assert p["tokens_processed"] == 3 * 64 and p["tokens_per_second"] == 32.0                       # 64 tokens / 2.0 s
+    assert p["seconds_left"] == 9 * 2.0 + 3 * 5.0        # updates 3..11 at 2 s, and evaluations at steps 4, 8 and 12 at 5 s
+    assert pt.clock(75) == "1:15" and pt.clock(3725) == "1:02:05" and pt.perplexity(800.0) == float("inf")
+
+
+def test_the_history_records_perplexity_tokens_memory_and_wall_time(tmp_path, dataset):
+    lines = []
+    run = pt.train(MODEL, config(tmp_path, dataset, log_interval=3), device=CPU, stop=8, say=lines.append)
+    for h in run["state"]["history"]:
+        assert h["dev_perplexity"] == pytest.approx(math.exp(h["dev_loss"])) and h["tokens_processed"] == h["step"] * 4 * 16
+    walls = [h["wall_seconds"] for h in run["state"]["history"]]
+    assert walls == sorted(walls) and run["state"]["wall_seconds"] >= walls[-1]
+    assert all(r["mps_allocated_mb"] is None and r["mps_driver_mb"] is None for r in run["state"]["steps"])   # CPU: no MPS figures
+    assert any("tokens/s" in line and "left" in line and "perplexity" in line for line in lines)
+
+
+def test_main_keeps_step_checkpoints_and_never_overwrites_a_run(tmp_path, dataset):
+    path = pt.save_config(tmp_path / "tiny.json", MODEL, config(tmp_path, dataset))
+    args = ["--config", str(path), "--device", "cpu", "--report", str(tmp_path / "r.json")]
+    assert pt.main(args + ["--steps", "6", "--keep-every", "4"]) == 0
+    ckpt = tmp_path / "ckpt"
+    assert sorted(p.name for p in ckpt.glob("step_*.pt")) == ["step_000004.pt", "step_000006.pt"]   # every 4th, and the last
+    kept = ck.load(ckpt / "step_000004.pt")
+    assert kept["step"] == 4 and kept["optimizer"] is not None and "batches" in kept["rng"]["generators"]   # the full state
+    before = {p.name: p.read_bytes() for p in ckpt.glob("*.pt")}
+    with pytest.raises(SystemExit, match="would overwrite"):
+        pt.main(args + ["--steps", "6"])                                         # a fresh run into a run's directory
+    assert {p.name: p.read_bytes() for p in ckpt.glob("*.pt")} == before
+    assert pt.main(args + ["--resume", "--steps", "8"]) == 0                    # continuing that run is allowed
+    assert ck.load(ckpt / "latest.pt")["step"] == 8 and ck.load(ckpt / "step_000006.pt")["step"] == 6
+    with pytest.raises(SystemExit, match="at least 1"):
+        pt.main(args + ["--keep-every", "0"])
+
+
 def test_prompt_fit_keeps_the_answer_reserve_free():
     from research.llm_lab.bench import robustness, schema, supplement
     tok = bytes_tokenizer()                                                     # one token per byte

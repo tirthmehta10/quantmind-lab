@@ -1,5 +1,5 @@
 """
-One command that says what works, what is broken, and what has never been tested (Phase 3.6; Phase 3.7 and 4A rows added).
+One command that says what works, what is broken, and what has never been tested (Phase 3.6; Phase 3.7, 4A and 4B rows added).
 
     .venv-research/bin/python -m research.llm_lab.healthcheck
     .venv-research/bin/python -m research.llm_lab.healthcheck --json     # the same, as JSON on stdout
@@ -44,6 +44,7 @@ DATASETS = ARTIFACTS / "datasets"
 EVAL = ARTIFACTS / "eval" / "phase_3_6"
 EVAL37 = ARTIFACTS / "eval" / "phase_3_7"
 EVAL4A = ARTIFACTS / "eval" / "phase_4a"
+EVAL4B = ARTIFACTS / "eval" / "phase_4b"
 STATUSES = ("PASS", "FAIL", "WARNING", "BLOCKED", "NOT TESTED")
 ML_LIBRARIES = ("torch", "mlx", "transformers", "peft", "trl")   # the repository's own definition (test_guards.py, test_char_lm.py);
                                                                 # numpy and pandas are production dependencies of yfinance
@@ -145,11 +146,12 @@ def checkpoints():
     for name, (weights, tokenizer) in paths.items():
         model, tok, window = solvers.load_model(weights, tokenizer)        # weights_only=True
         loaded[name] = {"window": window, "parameters": sum(p.numel() for p in model.parameters()) if hasattr(model, "parameters") else None,
-                        "vocab": getattr(tok, "vocab_size", None)}
-    scaling = ARTIFACTS / "eval"
-    bpe = list(ARTIFACTS.glob("eval/scaling_study*/**/checkpoints/*.pt"))
-    detail = (f"{len(loaded)} character-level checkpoints load safely (weights_only); windows {sorted({v['window'] for v in loaded.values()})} tokens. "
-              f"BPE checkpoints from the Phase 3 scaling study: {len(bpe)} (those runs kept no weights; persistence was added in Phase 3.6)")
+                        "vocab": getattr(tok, "vocab_size", None), "bpe": hasattr(tok, "token_bytes")}
+    bpe = sorted(n for n, v in loaded.items() if v["bpe"])
+    detail = (f"{len(loaded)} checkpoints load safely (weights_only): {len(loaded) - len(bpe)} character-level, {len(bpe)} BPE"
+              f"{' (' + ', '.join(bpe) + ')' if bpe else ''}; windows {sorted({v['window'] for v in loaded.values()})} tokens")
+    if not bpe:
+        detail += ". No BPE checkpoint: the Phase 3 scaling study kept no weights (persistence was added in Phase 3.6)"
     return ("WARNING" if not bpe else "PASS"), detail, {"checkpoints": loaded, "bpe_checkpoints": len(bpe)}
 
 
@@ -194,13 +196,15 @@ def input_visibility():
     if not gpt:
         return "NOT TESTED", "no GPT checkpoint", {}
     scenarios, vault = schema.load_suite()
+    window = solvers.load_model(*paths[gpt[0]])[2]
     strict = runner.run(solvers.model_solver(gpt[0], *paths[gpt[0]], policy="strict"), scenarios, vault)
     historical = runner.run(solvers.model_solver(gpt[0], *paths[gpt[0]], policy="truncate"), scenarios, vault)
     distinct = len({c.get("input_sha") for c in historical.contexts.values()}) if historical.contexts else None
     if len(strict.blocked) != len(scenarios):
         return "FAIL", f"strict policy blocked {len(strict.blocked)} of {len(scenarios)}; every prompt is longer than the window", {}
-    return "PASS", (f"strict policy blocks all {len(scenarios)} prompts before generation (context_overflow); the historical truncating "
-                    f"policy, kept for reproduction, feeds {distinct} distinct input(s) to the model"), {"distinct_historical_inputs": distinct}
+    return "PASS", (f"{gpt[0]} (window {window} characters): the strict policy blocks all {len(scenarios)} prompts before generation "
+                    f"(context_overflow); the historical truncating policy, kept for reproduction, feeds {distinct} distinct input(s) "
+                    f"to the model. A model whose window holds the prompts: see neural accuracy"), {"distinct_historical_inputs": distinct}
 
 
 def inference():
@@ -234,6 +238,26 @@ def rules_accuracy():
 
 
 def neural_accuracy():
+    """
+    The first checkpoint whose window holds every bench prompt whole, on the scenarios under the strict verifier.
+    BLOCKED while no checkpoint can read a whole prompt; once one can, its score is reported, however low.
+    """
+    from collections import Counter
+    from research.llm_lab.bench import runner, schema, solvers
+    scenarios, vault = schema.load_suite()
+    for name, (weights, tokenizer) in sorted(solvers.checkpoint_paths().items()):
+        solver = solvers.model_solver(name, weights, tokenizer)                    # strict: a prompt is never cut
+        if not all(solver.inspect(s).fits for s in scenarios):
+            continue
+        run = runner.run(solver, scenarios, vault)
+        passed, n = run.strict_passed(), len(scenarios)
+        empty = sum(1 for s in scenarios if not run.outputs[s.id].strip())
+        reasons = Counter(code for s in scenarios for code in run.strict[s.id].codes())
+        detail = (f"{name} reads all {n} prompts whole; strict verifier: passed {passed} of {n}; empty answers {empty}; reasons: "
+                  + (", ".join(f"{code} x{k}" for code, k in reasons.most_common(4)) or "none"))
+        if name.startswith("pretrain_"):
+            detail += ". A pretrained model with no instruction tuning: it is not expected to follow the answer format yet"
+        return ("PASS" if passed == n else "WARNING"), detail, {"checkpoint": name, "passed": passed, "scenarios": n, "empty": empty}
     return "BLOCKED", ("neural calculation and evidence accuracy cannot be measured: no checkpoint can read a whole bench prompt "
                        "(see context limits). Recorded as blocked, not as 0% and not as a pass"), {}
 
@@ -469,10 +493,59 @@ def training_throughput():
     return ("WARNING" if degraded or s["late_over_early"] < 0.9 else "PASS"), detail, data
 
 
+def pretraining_run():
+    """Phase 4B: the first pretraining run finished as approved, its checkpoints load, and how it scored against the n-gram."""
+    import math
+    path = EVAL4B / "run_report.json"
+    if not path.exists():
+        return "NOT TESTED", "no Phase 4B pretraining run saved (training.pretrain --approved --report ...)", {}
+    r = json.loads(path.read_text())
+    steps, stop = r["run_config"]["steps"], r["stop_step"]
+    tokens = stop * r["run_config"]["batch_size"] * r["model_config"]["block_size"]
+    best = r["best"]
+    detail = (f"{stop:,} of {steps:,} updates, {tokens:,} tokens, {r['wall_seconds'] / 60:.1f} min; best dev "
+              f"{best['dev_bits_per_byte']:.4f} bits per byte at update {best['step']:,}")
+    data = {"updates": stop, "tokens": tokens, "best_step": best["step"]}
+    problems, unsaved = [], []
+    if not all(math.isfinite(x["loss"]) and math.isfinite(x["grad_norm"]) for x in r["steps"]):
+        problems.append("a non-finite loss or gradient norm in the run")
+    checks = EVAL4B / "checkpoints.json"
+    if checks.exists():
+        c = json.loads(checks.read_text())
+        bad = sorted(n for n, f in c["files"].items() if not f.get("logits_finite"))
+        resumed = c.get("resume", {}).get("next_batch_matches_replay")
+        detail += (f"; {len(c['files'])} checkpoints load safely, {len(c['files']) - len(bad)} give finite logits; "
+                   f"the resumed data position matches the replay: {resumed}")
+        if bad:
+            problems.append(f"non-finite logits from {', '.join(bad)}")
+        if resumed is False:
+            problems.append("the resumed data position does not match the replay")
+    else:
+        unsaved.append("checkpoint checks")
+    score = EVAL4B / "score.json"
+    if score.exists():
+        s = json.loads(score.read_text())
+        gpt, ngram = s["models"]["final"]["val"]["bits_per_byte"], s["models"]["ngram_120MB"]["val"]["bits_per_byte"]
+        d = s["paired"]["val"]["final minus ngram_120MB"]
+        verdict = "the GPT is better" if d["a_better"] else "the n-gram is better" if d["b_better"] else "no clear difference"
+        detail += (f"; val {gpt:.3f} bits per byte against the 120 MB n-gram's {ngram:.3f}, paired {d['difference']:+.3f} "
+                   f"[{d['ci95'][0]:+.3f}, {d['ci95'][1]:+.3f}]: {verdict}")
+        data.update(val_bits_per_byte=gpt, ngram_val_bits_per_byte=ngram)
+    else:
+        unsaved.append("evaluation")
+    if problems:
+        return "FAIL", detail + "; " + "; ".join(problems), data
+    if stop != steps or unsaved:
+        detail += ("; stopped before the planned end" if stop != steps else "") + (f"; not saved yet: {', '.join(unsaved)}" if unsaved else "")
+        return "WARNING", detail, data
+    return "PASS", detail, data
+
+
 def missing():
-    return "NOT TESTED", ("not built or not run yet: full pretraining, supervised fine-tuning, LoRA and reinforcement learning (not started, "
-                          "by instruction); any measurement of a model on the scenarios; licensed market prices, news and analyst "
-                          "estimates (synthetic fixtures only); 10-Q, 8-K and earnings-release text (approved and deferred; its size is not estimated yet)"), {}
+    return "NOT TESTED", ("not built or not run yet: pretraining beyond the first run (Phase 4B: 3,355 updates over the first 120 MB of the "
+                          "369.6 MB train split); supervised fine-tuning, LoRA and reinforcement learning (not started, by instruction); "
+                          "a model that follows the benchmark's answer format; licensed market prices, news and analyst estimates "
+                          "(synthetic fixtures only); 10-Q, 8-K and earnings-release text (approved and deferred; its size is not estimated yet)"), {}
 
 
 CHECKS = [
@@ -486,7 +559,7 @@ CHECKS = [
     ("data", "instruction data (3.7)", instruction_data), ("data", "quality and contamination audits (3.7)", audits),
     ("answers", "anti-hallucination validator (3.7)", validator), ("answers", "reward v2 (3.7)", reward_v2),
     ("evaluation", "real-world scenarios (3.7)", scenarios_check), ("models", "Phase 4 smoke test (3.7)", smoke_test),
-    ("resources", "training throughput (4A)", training_throughput),
+    ("resources", "training throughput (4A)", training_throughput), ("models", "first pretraining run (4B)", pretraining_run),
     ("production", "WhatsApp guards", whatsapp_guards), ("roadmap", "missing capabilities", missing),
 ]
 
@@ -497,7 +570,7 @@ def run_all() -> list[Check]:
 
 def report(checks: list[Check]) -> str:
     width = max(len(c.name) for c in checks)
-    lines = ["QuantMind Lab healthcheck (Phase 4A)", ""]
+    lines = ["QuantMind Lab healthcheck (Phase 4B)", ""]
     for c in checks:
         lines.append(f"  {c.status:10}  {c.name:{width}}  {c.detail}")
     counts = {s: sum(1 for c in checks if c.status == s) for s in STATUSES}

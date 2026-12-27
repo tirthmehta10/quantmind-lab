@@ -8,6 +8,11 @@ about a second:
     .venv-research/bin/python -m research.llm_lab.demos.playground
     .venv-research/bin/python -m research.llm_lab.demos.playground --which last
     .venv-research/bin/python -m research.llm_lab.demos.playground --prompt "The VIX " --tokens 120 --seed 0
+    .venv-research/bin/python -m research.llm_lab.demos.playground --pretrained     # the Phase 4B BPE GPT
+
+--pretrained loads the BPE checkpoints of training/pretrain.py instead; that
+mode lives in demos/playground_bpe.py (top-k, token inspection, best against
+final, and every completion labelled as an unverified model generation).
 
 What happens to a prompt (T characters in, N new characters out):
 
@@ -42,6 +47,7 @@ import torch
 import torch.nn.functional as F
 
 from research.llm_lab.data.dataset import load_corpus
+from research.llm_lab.demos import playground_bpe
 from research.llm_lab.eval.lm_eval import ngram_overlap
 from research.llm_lab.models.gpt import GPTConfig, QuantMindNanoGPT
 from research.llm_lab.tokenizer.char_tokenizer import CharTokenizer
@@ -237,18 +243,33 @@ def repl(session: Session, read: Callable[[str], str] = input, write: Callable[[
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Generate text from a saved Nano GPT checkpoint. Nothing is trained.")
     parser.add_argument("--run", default="nano_gpt", help="run name under artifacts/checkpoints (nano_gpt, nano_gpt_small)")
-    parser.add_argument("--which", choices=["best", "last"], default="best",
-                        help="best: lowest validation loss; last: the final step (memorised, for nano_gpt)")
+    parser.add_argument("--which", default=None,
+                        help="character runs: best (lowest validation loss, the default) or last (the final step, memorised "
+                             "for nano_gpt); with --pretrained: a comma list of best, final, latest or step numbers "
+                             "(default best,final)")
     parser.add_argument("--checkpoint", help="path to a .pt file; overrides --run and --which")
     parser.add_argument("--tokenizer", help="path to the tokenizer JSON (default: the one saved by the same run)")
     parser.add_argument("--prompt", help="print one completion of this text and exit")
     parser.add_argument("--next", action="store_true", help="with --prompt: print the most likely next characters instead")
-    parser.add_argument("--tokens", type=int, default=200, help="new characters per completion")
+    parser.add_argument("--tokens", type=int, default=None,
+                        help="new characters per completion (default 200); with --pretrained new tokens (default 60)")
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--seed", type=int, default=None, help="fix the sample (default: a new one each time)")
+    parser.add_argument("--pretrained", action="store_true", help="the Phase 4B BPE GPT (checkpoints of training/pretrain.py)")
+    parser.add_argument("--run-dir", default=str(playground_bpe.RUN), help="with --pretrained: the run's checkpoint folder")
+    parser.add_argument("--top-k", type=int, default=40,
+                        help="with --pretrained: sample from the k most likely tokens; 0 for all, 1 for greedy (default 40)")
+    parser.add_argument("--tokenize", action="store_true", help="with --pretrained --prompt: show the prompt's tokens")
+    parser.add_argument("--compare", action="store_true", help="with --pretrained --prompt: best and final, same settings")
+    parser.add_argument("--device", default="cpu", choices=("cpu", "mps"), help="with --pretrained (default cpu)")
     args = parser.parse_args(argv)
-    if args.tokens < 1 or args.temperature <= 0:
-        parser.error("--tokens must be at least 1 and --temperature above 0")
+    if (args.tokens is not None and args.tokens < 1) or args.temperature <= 0 or args.top_k < 0:
+        parser.error("--tokens must be at least 1, --temperature above 0 and --top-k 0 or more")
+    if args.pretrained:
+        return playground_bpe.run(args)
+    if args.which not in (None, "best", "last"):
+        parser.error("--which is best or last for a character run")
+    args.which, args.tokens = args.which or "best", 200 if args.tokens is None else args.tokens
 
     checkpoint, tokenizer_path = default_paths(args.run, args.which)
     if args.checkpoint:

@@ -54,6 +54,12 @@ How to read it:
 | [E34](#e34-the-phase-4-updates-speed-awake-on-mains-power-and-for-15-minutes) | The Phase 4 update's speed, awake on mains power, and for 15 minutes | finding |
 | [E35](#e35-which-changes-make-the-update-faster) | Which changes make the update faster? | mixed |
 | [E36](#e36-does-bf16-change-the-first-40-updates) | Does bf16 change the first 40 updates? | positive for parity, negative for speed |
+| [E37](#e37-which-text-does-the-run-read) | Which text does the run read? | finding |
+| [E38](#e38-the-first-pretraining-run-against-the-n-gram-fitted-to-the-same-text) | The first pretraining run against the n-gram fitted to the same text | negative, as predicted |
+| [E39](#e39-does-the-gpt-lead-on-text-that-does-not-repeat-the-training-text) | Does the GPT lead on text that does not repeat the training text? | negative: the prediction is refuted |
+| [E40](#e40-updates-or-tokens) | Updates or tokens? | finding |
+| [E41](#e41-copying-context-and-what-the-weights-learned) | Copying, context, and what the weights learned | finding |
+| [E42](#e42-the-benchmark-with-a-model-that-reads-whole-prompts) | The benchmark with a model that reads whole prompts | negative, as expected |
 
 ---
 
@@ -721,6 +727,108 @@ each from fresh weights and none kept. Its long part runs on random tokens. Resu
 
 ---
 
+## Phase 4B: the first pretraining run
+
+The owner approved one run of 3,355 updates. Its question, baselines and prediction were written down before
+it started. The run trained the nano GPT once from fresh weights. Results are under
+`artifacts/eval/phase_4b/`. The overview, with every table, is in
+[PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), and the learning guide with the run's charts is
+[pretraining.md](../guides/pretraining.md).
+
+### E37. Which text does the run read?
+
+- **Question.** The run processes 27,484,160 tokens, as many as its training text holds. How much of that
+  text does it actually predict?
+- **Design.** `training/coverage.py` replays the run's window draws (data seed 1338) without training, and
+  counts how often each position is a target.
+- **Result.**
+  - The training text is the first 119,999,482 bytes of the 369.6 MB train split: 27,483,606 tokens,
+    32,942 chunks, 1,279 companies. It is not the 100 MB subset and not the full corpus.
+  - 63.31% of its positions are targets at least once (Poisson expectation 63.22%); 36.69% never are.
+  - 76.0 MB of distinct text is predicted: 20.6% of the full train split. 1,268 of the 1,279 companies are
+    reached.
+- **Verdict.** Finding. One pass by count is not one pass over the text: about 0.63 of the 120 MB is seen
+  at least once, and about a fifth of the corpus.
+- **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Section 1.2.
+
+### E38. The first pretraining run against the n-gram fitted to the same text
+
+- **Question.** Trained once for 3,355 updates, does the nano GPT (2,106,624 parameters, BPE-4,096, a
+  2,048-token window) predict 10-K text from companies it never saw better than a Kneser-Ney n-gram fitted
+  to the same 120 MB?
+- **Baseline.** The n-gram, order 8, refitted to the 120 MB (the E09 figure, 0.954, was for 100 MB); the
+  same model untrained; the Phase 3 nano (E09). Same validation text and scoring as E09.
+- **Prediction, before the run.** The GPT will not beat the n-gram overall.
+- **Result.**
+  - The run: 12.8 minutes, 27.5 M tokens, no NaN, no explosion, no memory pressure. Dev improved at every
+    evaluation, so the best checkpoint is the final one: dev 1.2550 bits per byte.
+  - Val: GPT 1.2474 (1.204 to 1.294); n-gram 0.9404; untrained 2.7646; Phase 3 nano 1.0012.
+  - GPT minus n-gram +0.3070 (+0.2825 to +0.3327); GPT minus untrained −1.5172; GPT minus Phase 3 nano
+    +0.2462 (+0.2417 to +0.2515).
+- **Verdict.** Negative, as predicted. The GPT learned a great deal, but the count model is ahead.
+- **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Sections 2 to 4.2.
+
+### E39. Does the GPT lead on text that does not repeat the training text?
+
+- **Question.** E11 found that the Phase 3 nano led the n-gram on new text (−0.036). Does this run's GPT
+  lead there too?
+- **Prediction, before the run.** Yes.
+- **Result.** It trails in every group of the validation text: by +0.204 (+0.185 to +0.224) where under
+  5% of a chunk's 50-byte windows are in the training text, by +0.341 at 5% to 50%, and by +0.590 above.
+- **Verdict.** Negative: the prediction is refuted. The gap is smallest on new text, but it is a gap.
+- **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Section 4.3.
+
+### E40. Updates or tokens?
+
+- **Question.** Why does the GPT trail the Phase 3 nano, which had a 64-token window?
+- **Design.** Dev scores of the two runs at the same update counts. They are approximate: the Phase 3
+  nano's dev used 64-token windows of its dev view, and this run's dev uses 2,048-token windows of the
+  selection view.
+- **Result.**
+  - After 1,000, 2,000 and 3,000 updates: Phase 3 nano 1.441, 1.331 and 1.273; this run 1.433, 1.320 and
+    1.265, although each of its updates carried four times as many tokens.
+  - At equal tokens (8.2 M) the Phase 3 nano had made 4,000 updates and scored 1.229, against this run's
+    1.433.
+- **Verdict.** Finding: the run was short of updates, not of tokens. Two explanations fit: a batch beyond
+  the size where more tokens per update help, or tokens from four long windows being less informative than
+  tokens from 32 short ones. The next run proposed in the results (Section 8) tests the first one.
+- **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Section 4.4.
+
+### E41. Copying, context, and what the weights learned
+
+- **Question.** Does the trained model copy its training text? How much of its window does it use? What
+  changed in its embeddings and attention?
+- **Result.**
+  - Copying: 0 of 12,090 50-byte windows of 32 free samples occur in the training text (real unseen
+    filings: 15.9%). Training chunks the run predicted in full are recalled no better than chunks it never
+    reached (3.6% against 4.5% of tokens).
+  - Context: scored with a 256-token window, the model does 0.0053 (0.0044 to 0.0064) better than with its
+    full 2,048-token window.
+  - Embeddings: the 108 rows never read as an input ended at 0.83183 of their initial values, as the
+    schedule's decay product predicts, to 6 × 10⁻⁶. " increased" and " decreased" are each other's nearest
+    neighbours (cosine 0.834).
+  - Attention: every head went from uniform (mean distance 512) to local (21 to 107); no sharp
+    previous-token head formed.
+- **Verdict.** Finding. No measurable memorisation; the long window is trained but unused.
+- **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Sections 4.5 to 4.7.
+
+### E42. The benchmark with a model that reads whole prompts
+
+- **Question.** The first checkpoint whose window holds every QuantMind Bench prompt: what does it do with
+  the 28 development scenarios?
+- **Baseline.** E16: the 64-token models passed 0 of 28 and read only the last 64 characters.
+- **Result.**
+  - 28 of 28 prompts fit and are given whole, 409 to 1,138 tokens; none is cut or blocked.
+  - Answer mode: 0 of 28. Every answer is empty, because end-of-text is the most probable first token after
+    every prompt (p 0.45 to 0.62). With end-of-text forbidden, as a diagnostic only, it loops on 10-K
+    headings and still writes no answer line.
+  - Multiple choice: 11 of 28 (23.6% to 57.6%), chance 28%: compatible with guessing.
+- **Verdict.** Negative, as expected for a pretrained model without instruction tuning. The benchmark
+  cannot separate numerical and evidence errors until a model writes an answer.
+- **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Section 6.
+
+---
+
 ## What has been built and counted
 
 These are inventory figures, not experiments. They are printed by `research.llm_lab.data.inventory`.
@@ -737,10 +845,11 @@ These are inventory figures, not experiments. They are printed by `research.llm_
 | Factor panel | 388,488 values over 131 month-end dates |
 | Knowledge graph | 1,793 nodes, 124,761 edges |
 | Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1); 8 data-quality scenarios and 151 robustness variants (Phase 3.6); 14 briefing fixtures and 16 real-world scenarios (Phase 3.7) |
-| Automated tests | 857 (673 at the end of Phase 3.6) |
+| Automated tests | 932 (879 at the end of Phase 4A, 857 at the end of Phase 3.7, 673 at the end of Phase 3.6) |
 
 ## Not yet run
 
 No experiment exists yet for: any forecast on real prices, any trading simulation, fine-tuning of a
 pretrained model, reinforcement learning, a score on a sealed test split, a score on a held-out
-benchmark, or any model whose window holds a whole benchmark prompt.
+benchmark, a second pretraining run or seed, or a model that follows the benchmark's answer format. A
+model whose window holds a whole benchmark prompt exists since Phase 4B (E42).

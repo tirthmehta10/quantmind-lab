@@ -277,6 +277,12 @@ RULES = Solver("rules", "checker", "independent recomputation from the public ro
 ARTIFACTS = Path(__file__).resolve().parent.parent / "artifacts"            # where training/train_gpt.py saves; listing needs no model library
 
 
+# Pretraining runs (training/pretrain.py) keep their checkpoints beside no tokenizer file of their own:
+# the BPE tokenizer is the dataset's. Each such run offers best.pt and its final state.
+PRETRAINED = {"pretrain_nano_2048": Path("datasets") / "pretrain" / "v1" / "tokenizers" / "bpe4096.json"}
+NEW_TOKENS_BPE = 128            # the answer allowance of a BPE model, in tokens: the reserve of the Phase 3.7 prompt-fit check
+
+
 def checkpoint_paths(artifacts_dir: str | Path | None = None) -> dict[str, tuple[Path, Path]]:
     """The saved checkpoints of this lab that exist on disk: name -> (weights, tokenizer)."""
     root = Path(artifacts_dir) if artifacts_dir else ARTIFACTS
@@ -285,7 +291,23 @@ def checkpoint_paths(artifacts_dir: str | Path | None = None) -> dict[str, tuple
         tokenizer = root / "tokenizers" / f"{weights.parent.name}.json"
         if tokenizer.exists():
             found[f"{weights.parent.name}:{weights.stem}"] = (weights, tokenizer)
+    for run, tokenizer in PRETRAINED.items():
+        folder, tokenizer = root / "checkpoints" / run, root / tokenizer
+        kept = sorted(folder.glob("step_*.pt"))                              # final: the most recent state the run saved
+        final = folder / "latest.pt" if (folder / "latest.pt").exists() or not kept else kept[-1]
+        for name, weights in (("best", folder / "best.pt"), ("final", final)):
+            if weights.exists() and tokenizer.exists():
+                found[f"{run}:{name}"] = (weights, tokenizer)
     return found
+
+
+def load_tokenizer(path: Path):
+    """The character tokenizer of a Phase 2 run, or the byte-level BPE tokenizer of a pretraining run (by the file's type)."""
+    import json
+    from research.llm_lab.tokenizer.bpe import BPETokenizer
+    from research.llm_lab.tokenizer.char_tokenizer import CharTokenizer
+    kind = json.loads(Path(path).read_text(encoding="utf-8")).get("type")
+    return BPETokenizer.load(path) if kind == "byte_bpe" else CharTokenizer.load(path)
 
 
 def load_model(weights: Path, tokenizer_path: Path):
@@ -293,18 +315,20 @@ def load_model(weights: Path, tokenizer_path: Path):
     import torch
     from research.llm_lab.eval.compare_models import load_bigram
     from research.llm_lab.models.gpt import GPTConfig, QuantMindNanoGPT
-    from research.llm_lab.tokenizer.char_tokenizer import CharTokenizer
-    tokenizer = CharTokenizer.load(tokenizer_path)
+    tokenizer = load_tokenizer(tokenizer_path)
     ckpt = torch.load(weights, map_location="cpu", weights_only=True)
     if "model_config" in ckpt:
         model = QuantMindNanoGPT(GPTConfig(**ckpt["model_config"]))
         model.load_state_dict(ckpt["state_dict"])
         model.eval()
+        if model.cfg.vocab_size != tokenizer.vocab_size:
+            raise ValueError(f"{weights} has {model.cfg.vocab_size} token ids, {tokenizer_path} {tokenizer.vocab_size}")
         return model, tokenizer, model.cfg.block_size
     return load_bigram(weights), tokenizer, 1                    # a bigram model reads one character
 
 
-def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int = 160, policy: str = "strict") -> Solver:
+def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int | None = None, policy: str = "strict",
+                 end_of_text: str = "stop") -> Solver:
     """
     A checkpoint as a solver. The prompt is the rendered scenario; the model
     continues it greedily (always the most probable next character, so a run
@@ -315,13 +339,26 @@ def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int 
     ContextOverflow is raised before the model is called. policy "truncate"
     (historical): only the last `window` characters of the prompt can
     influence what it writes, and the rest is cut.
+
+    end_of_text (BPE models): "stop", the default and the benchmark's rule,
+    ends the answer when end-of-text is the most probable token. "forbid" is a
+    diagnostic (Phase 4B): end-of-text can never be chosen, so the model writes
+    all `new_chars` tokens and what it would say can be read and classified.
+    It changes the model's output, so its scores are not benchmark results.
     """
     import torch
     import torch.nn.functional as F
     if policy not in context.POLICIES:
         raise ValueError(f"policy must be one of {context.POLICIES}")
+    if end_of_text not in ("stop", "forbid"):
+        raise ValueError('end_of_text must be "stop" or "forbid"')
     model, tokenizer, window = load_model(weights, tokenizer_path)
     parameters = sum(p.numel() for p in model.parameters())
+    bpe = hasattr(tokenizer, "token_bytes")                                        # byte-level BPE: tokens, not characters
+    new_chars = new_chars or (NEW_TOKENS_BPE if bpe else 160)
+    unit = "token" if bpe else "character"
+    stop = tokenizer.eot_id if bpe else None                                      # a pretrained model ends a document with end-of-text
+    forbid = stop if end_of_text == "forbid" else None                            # diagnostic: end-of-text can never be chosen
 
     def inspect(view: Scenario) -> context.Audit:
         return context.audit(view, tokenizer, window, new_chars, policy)[0]
@@ -339,7 +376,12 @@ def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int 
         start = len(ids)
         for _ in range(new_chars):
             logits, _ = model(torch.tensor([ids[-window:]]))                      # (1, t, V), t <= window
-            ids.append(int(logits[0, -1].argmax()))                                # the most probable next character
+            if forbid is not None:
+                logits[0, -1, forbid] = float("-inf")
+            token = int(logits[0, -1].argmax())                                    # the most probable next token
+            if token == stop:
+                break
+            ids.append(token)
         return tokenizer.decode(ids[start:])
 
     @torch.no_grad()
@@ -362,10 +404,13 @@ def model_solver(name: str, weights: Path, tokenizer_path: Path, new_chars: int 
         return scores
 
     if policy == "truncate":
-        about = f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, reads the last {window} character(s), greedy"
+        about = f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, reads the last {window} {unit}(s), greedy"
     else:
-        about = (f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, window {window} character(s) with {new_chars} kept for "
+        about = (f"{weights.parent.name}/{weights.name}: {parameters:,} parameters, window {window} {unit}(s) with {new_chars} kept for "
                  f"the answer, greedy; strict: a prompt that does not fit is blocked, never cut")
+    if bpe:
+        about += ("; a pretrained language model with no instruction tuning, stops at end-of-text" if forbid is None else
+                  "; a pretrained language model with no instruction tuning; DIAGNOSTIC: end-of-text forbidden, not a benchmark result")
     return Solver(name, "model", about, solve, choose, policy, inspect, shown)
 
 

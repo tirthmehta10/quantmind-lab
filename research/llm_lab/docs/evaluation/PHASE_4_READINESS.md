@@ -1,5 +1,10 @@
 # Phase 4 readiness (after Phase 4A)
 
+> **Update after Phase 4B (2026-12-26).** The owner approved the first run, and it ran: 3,355 updates in
+> 12.8 minutes, exactly as set up here. Its results, including what it means for the goals below, are in
+> [PHASE_4B_RESULTS.md](PHASE_4B_RESULTS.md). The rest of this document is the assessment as it stood
+> before the run, except the approval row of Section 5.
+
 Phase 4 in the [roadmap](../ROADMAP.md) is **pretraining a small GPT** on the lab's financial text, with
 two goals:
 
@@ -168,7 +173,7 @@ Items 1 to 4 were the Phase 3.6 blockers. Phase 3.7 resolved them, and the evide
 | Selection data cleaned of bench overlap, or reported both ways | met (both: 1,064 chunks excluded, and reported three ways) |
 | Token files cover the training text the run will read (now 27.5 M of 84.5 M tokens), or the run is sized to them | met (sized: 3,355 updates × 8,192 tokens) |
 | Speed re-timed with the machine awake on mains power | **met** (Phase 4A: 36,768 tokens/s on the real text; about 13.4 minutes for the run) |
-| The owner approves the run (the Phase 3.7 brief forbids starting full pretraining) | **not given** |
+| The owner approves the run (the Phase 3.7 brief forbids starting full pretraining) | **given** on 2026-12-26 for one run of 3,355 updates; the run is done ([Phase 4B](PHASE_4B_RESULTS.md)) |
 
 ## 6. Learning roadmap
 

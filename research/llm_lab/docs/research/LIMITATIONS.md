@@ -240,11 +240,30 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
 - **The pieces of a pass are timed alone.** They over-count a pass by about 14%, so their shares are a
   guide, not an exact split.
 
-## 14. Unresolved research questions
+## 14. Limitations of the Phase 4B run
 
-1. Does the nano GPT overtake the n-gram on 100 MB when it trains for half an hour or longer, or does it
-   level off first?
-2. Does a longer context (256 tokens) help the nano model at equal training time?
+- **One run, one seed.** Every interval covers the choice of evaluation text, not training randomness. A
+  second seed could move the curves.
+- **Short of updates.** Dev was still falling at the last evaluation. The run ends about where the Phase 3
+  nano stood after 3,000 of its 24,000 updates, so it says little about what this model can reach.
+- **A fifth of the corpus.** The run read the first 120 MB of the 369.6 MB train split, and 36.7% of those
+  positions were never a target. Text from the other 249.6 MB was never seen.
+- **The equal-update comparison is approximate.** The two runs' in-training dev measures use different
+  windows and different text (PHASE_4B_RESULTS.md, Section 4.4).
+- **Two explanations are not separated.** Too many tokens per update, or too few independent places in the
+  text per update: the run cannot tell them apart.
+- **The benchmark cannot grade this model yet.** It writes no answer, so numerical, evidence and
+  unsupported-claim errors cannot be told apart. The end-of-text diagnostic changes the model's output and
+  is not a result.
+- **Attention averages hide detail.** The head profiles are means over 4 windows of validation text.
+- **The rising gradient norm is unexplained.** Its effect on the late updates was not measured.
+
+## 15. Unresolved research questions
+
+1. Does the nano GPT overtake the n-gram when it makes many more updates, or does it level off first?
+   Phase 4B made 3,355 and was still improving.
+2. Why does the 2,048-token model use no context beyond about 256 tokens (Phase 4B), and would
+   validation text with longer chunks, or more updates, change that?
 3. Would a different vocabulary size than 4,096 change the scaling result?
 4. Is repeated wording something a small transformer should learn at all, or should retrieval supply it?
 5. How does a small open pretrained model score on the same validation text, and how much of our gap is

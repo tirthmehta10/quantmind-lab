@@ -1,5 +1,5 @@
 """
-Tests for the learning guides of Phase 3.7 and Phase 4A (docs/guides/): each guide has the parts the brief asks for, and every
+Tests for the learning guides of Phase 3.7, Phase 4A and Phase 4B (docs/guides/): each guide has the parts the brief asks for, and every
 ```python run block executes and prints exactly the ```text block that follows it.
 
 The blocks of one guide run in order, in one namespace, from the repository root, like cells of a notebook.
@@ -17,7 +17,7 @@ import pytest
 GUIDES = Path(__file__).resolve().parents[1] / "docs" / "guides"
 REQUIRED = ("dataset_engineering", "financial_instruction_tuning", "data_leakage", "reward_functions",
             "grounded_generation", "financial_hallucinations", "context_windows", "supervised_fine_tuning",
-            "rl_prerequisites", "training_performance")
+            "rl_prerequisites", "training_performance", "pretraining")
 PARTS = {"intuition": r"^## 1\. Intuition$", "maths": r"^## 2\. The maths$",
          "numerical example": r"^## 3\. A numerical example by hand$", "executable code": r"^## 4\. Run it$",
          "limitations": r"^## \d+\. Limitations$", "interview questions": r"^## \d+\. Interview questions$"}

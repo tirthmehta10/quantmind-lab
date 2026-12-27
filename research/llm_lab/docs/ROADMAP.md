@@ -57,12 +57,20 @@ Two rules govern the whole roadmap:
   - a learning guide on training performance.
 
   [Phase 4A results](evaluation/PHASE_4A_RESULTS.md)
+- The first pretraining run (Phase 4B), approved by the owner and pre-registered:
+  - the nano GPT trained once at T = 2,048: 3,355 updates, 27.5 M tokens from the first 120 MB, 12.8 minutes;
+  - on unseen companies 1.247 bits per byte, behind the n-gram fitted to the same text (0.940) and the
+    Phase 3 nano (1.001); short of updates, not of tokens;
+  - its checkpoints checked, a local playground, the benchmark (all 28 prompts given whole, 0 answered);
+  - a learning guide with the run's charts.
+
+  [Phase 4B results](evaluation/PHASE_4B_RESULTS.md)
 
 ## In progress
 
 | Work | State | Next step |
 |---|---|---|
-| Extended financial GPT pretraining | First extended runs recorded: 24,000 steps on 10 MB and on 100 MB. Phase 3.7 built the driver for a 2,048-token window and smoke-tested it. Phase 4A measured its speed: about 13.4 minutes for the run | With the owner's approval, the nano run at T = 2,048: 3,355 updates of 8,192 tokens, one pass over the 27.5 M tokens on disk ([readiness](evaluation/PHASE_4_READINESS.md)) |
+| Extended financial GPT pretraining | The first run at T = 2,048 is done (Phase 4B): 1.247 bits per byte on unseen companies, behind the n-gram fitted to the same 120 MB (0.940); still improving after 3,355 updates | With the owner's approval: the same 27.5 M tokens in 13,420 updates of one sequence, about 14 minutes ([Phase 4B results](evaluation/PHASE_4B_RESULTS.md), Section 8) |
 | Historical stock price ingestion | Blocked on a licensed source; eight providers reviewed; contracts and label code tested on synthetic prices | Choose a source whose terms permit model training, then build `data/sources/prices.py` |
 | Point-in-time quantitative training datasets | Factor panel built from statement figures and macro series | Return labels and price-based factors, as soon as prices exist; an earnings-surprise factor from figures already collected |
 
@@ -72,8 +80,8 @@ Two rules govern the whole roadmap:
 |---|---|---|
 | Phase 4 | **Pretrained financial model benchmarking**: score one small open pretrained model on our validation text | Its bits per byte stand next to ours in the experiment register |
 | Next, Phase 3.5 follow-up | **Held-out financial benchmark**: the 14 QuantMind Bench categories rebuilt from validation companies and sealed | Built, sealed with an access log, and scored once per milestone |
-| Phase 4 | Context long enough for the benchmark | A model whose context holds the longest benchmark prompt with its answer (1,163 BPE tokens; 1,272 with the strict policy's 128-token allowance) is scored in answer mode, not only by multiple choice. Phase 3.6 measured a 2,048-token window as affordable for the nano GPT, and Phase 3.7 smoke-tested the setup ([readiness](evaluation/PHASE_4_READINESS.md)) |
-| Phase 4 | Pretraining target | The GPT beats the Kneser-Ney n-gram on 100 MB (0.954 bits per byte on validation) with a paired interval that excludes zero, reported for new and for repeated text separately |
+| Phase 4 | Context long enough for the benchmark | **Done in Phase 4B**: the trained model's window holds every prompt with its answer allowance, and it was scored in answer mode: 0 of 28, because a pretrained model answers nothing (it predicts end-of-text). Answering is the job of fine-tuning (Phase 5) |
+| Phase 4 | Pretraining target | The GPT beats the Kneser-Ney n-gram fitted to the same text (0.954 bits per byte on validation for 100 MB; 0.940 for the 120 MB of Phase 4B) with a paired interval that excludes zero, reported for new and for repeated text separately. Not met by the first run: +0.307 |
 | Phase 3b, with prices | First walk-forward test of the forecasting baselines and of each single factor | Rank IC per factor with its interval across folds, positive or not |
 | Phase 4, with prices | **ARIMA forecasting**, then **LightGBM and XGBoost** on the factor panel | Trees beat the best single factor on identical folds |
 | After the tree models | **LSTM forecasting** | Kept only if it beats the trees, across seeds |

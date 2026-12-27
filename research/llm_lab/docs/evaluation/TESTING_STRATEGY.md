@@ -41,8 +41,9 @@ cover. Paths are relative to `research/llm_lab/`. The design is described in
 | Oracle and baselines | `bench report`: two reference solvers that must pass everything, and four shortcuts that must not | 6 solvers |
 | Hand review | Each scenario printed together with its key and its named wrong answers, then read | 28 scenarios, all reread after the last rebuild |
 | Reward suite (Phase 3.7) | `eval.reward_v2`: up to 20 corruptions (19 on the RL tasks) and 5 correct variants of each reference, scored by reward v1 and v2, with false acceptance and false rejection counted apart | held-out first passes: 44,299 outputs on RL dev, 99,123 on RL train |
-| Guide tests (Phase 3.7) | `tests/test_guides.py` runs every code block of the ten learning guides (nine from Phase 3.7, one from Phase 4A) and compares what it prints with the output the guide shows | 20 tests |
+| Guide tests (Phase 3.7) | `tests/test_guides.py` runs every code block of the eleven learning guides (nine from Phase 3.7, one each from Phases 4A and 4B) and compares what it prints with the output the guide shows | 22 tests |
 | Throughput tests (Phase 4A) | `tests/test_throughput.py`: the FLOPs arithmetic by hand, percentiles, the sustained summary, the run budget against the driver's schedule, the timed update equal to the driver's bit for bit, one sync equal to one per pass, the cool-down, and the 50-update limit, on the CPU | 16 tests |
+| Pretraining tests (Phase 4B) | `tests/test_coverage.py`: the replayed windows equal the driver's, another seed is caught, the coverage near 1 − e^−λ. `tests/test_pretrain_eval.py`: the evaluation's pieces by hand (position buckets, moving means, the decay product, a uniform model's ln V) and the selection mask. `tests/test_bench_bpe_solver.py`: a prompt that does not fit is blocked before generation, a whole prompt goes in, the end-of-text diagnostic and the first-token reading. `tests/test_playground_bpe.py`: seeds repeat, top-k never draws outside the k most likely, numbers are labelled unverified. `tests/test_svg_charts.py`: ticks, scales, legends and labels. All on tiny models in a temporary folder | 46 tests |
 
 Phase 3.5 added 46 test functions, taking the lab from 429 tests to 475. Phase 3.6 took it to 673, all passing:
 
@@ -71,6 +72,16 @@ Phase 4A took it to 879, all passing:
 - the blocked display in the terminal, and the preflight's transcript check;
 - the healthcheck row for the training throughput;
 - the training-performance guide.
+
+Phase 4B took it to 932, all passing:
+
+- the driver's progress line, its kept step checkpoints, and its refusal to overwrite a run;
+- the coverage replay of a run's window draws;
+- the run's evaluation, its charts and the inside measurements;
+- the trained checkpoints as benchmark solvers, and the first-token reading;
+- the BPE playground;
+- the healthcheck rows for BPE checkpoints, the neural accuracy and the pretraining run;
+- the pretraining guide.
 
 The strict verifier's own mutation test has 705 cases: [EVALUATION_INTEGRITY.md](EVALUATION_INTEGRITY.md).
 
@@ -245,6 +256,6 @@ From the repository root:
 .venv-research/bin/python -m research.llm_lab.bench report           # every solver; writes artifacts/eval/bench/report.md and .json
 .venv-research/bin/python -m research.llm_lab.bench.build --check    # rebuild from the database and compare (needs the Phase 3 database)
 .venv-research/bin/python -m research.llm_lab.eval.reward_v2        # reward v1 against v2 on corrupted and correct answers (Phase 3.7)
-.venv-research/bin/python -m pytest                                  # all 879 lab tests
+.venv-research/bin/python -m pytest                                  # all 932 lab tests
 .venv/bin/python test_guards.py                                      # the WhatsApp bot's security self-check
 ```
