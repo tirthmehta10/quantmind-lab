@@ -251,19 +251,44 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
 - **The equal-update comparison is approximate.** The two runs' in-training dev measures use different
   windows and different text (PHASE_4B_RESULTS.md, Section 4.4).
 - **Two explanations are not separated.** Too many tokens per update, or too few independent places in the
-  text per update: the run cannot tell them apart.
+  text per update: the run cannot tell them apart. (Phase 4C tested the first: the loss followed neither the
+  tokens nor the updates, E44.)
 - **The benchmark cannot grade this model yet.** It writes no answer, so numerical, evidence and
   unsupported-claim errors cannot be told apart. The end-of-text diagnostic changes the model's output and
   is not a result.
 - **Attention averages hide detail.** The head profiles are means over 4 windows of validation text.
-- **The rising gradient norm is unexplained.** Its effect on the late updates was not measured.
+- **The rising gradient norm is unexplained.** Its effect on the late updates was not measured. (Phase 4C's
+  section 1.4 since traced it to the gradient noise growing while the mean gradient stays small.)
 
-## 15. Unresolved research questions
+## 15. Limitations of the Phase 4C run
+
+- **One seed per configuration.** Phase 4C and Phase 4B are one exactly paired pair. The intervals cover
+  the sampling of validation companies, not training randomness, and no seed spread has been measured at
+  this size.
+- **A bundle, not one cause.** One sequence per update instead of four changed the gradient noise, the
+  update count, the sum of the learning rates (1.84 to 7.36), the decay product (0.832 to 0.479), Adam's
+  horizons in tokens and the clipping together. The result belongs to the bundle; it does not show that
+  the update count alone did anything (PHASE_4C_RESULTS.md, section 4.7).
+- **The same 120 MB.** Both runs read the same windows: 63.3% of the positions of the first 120 MB, a fifth
+  of the train split.
+- **The Apple GPU does not repeat itself.** One update repeated from the same state differs by about 10⁻⁹,
+  so neither run would repeat in every digit, and a resume matches its run's windows exactly but its
+  weights only to about 10⁻⁵.
+- **Conditions differed from the plan.** The run started on battery, with the owner's go-ahead, where the
+  pre-registration said mains power only. The launcher's per-process memory columns read 0 (the run report
+  has the peaks). The frozen pre-registration misprints the configuration's hash; section 9 of the results
+  gives the right one.
+- **The benchmark still cannot grade the model.** Every answer is empty, so numerical, evidence and
+  unsupported-claim errors cannot be told apart. The end-of-text study explains the empty answers; it is a
+  diagnostic, not a score.
+
+## 16. Unresolved research questions
 
 1. Does the nano GPT overtake the n-gram when it makes many more updates, or does it level off first?
-   Phase 4B made 3,355 and was still improving.
-2. Why does the 2,048-token model use no context beyond about 256 tokens (Phase 4B), and would
-   validation text with longer chunks, or more updates, change that?
+   Phase 4B made 3,355 updates and Phase 4C 13,420 on the same tokens; both were still improving, and both
+   trail it (by 0.307 and 0.229 bits per byte).
+2. Phase 4B used no context beyond about 256 tokens and Phase 4C up to about 1,000; neither gained from
+   its full 2,048. Would longer chunks, or more updates, change that?
 3. Would a different vocabulary size than 4,096 change the scaling result?
 4. Is repeated wording something a small transformer should learn at all, or should retrieval supply it?
 5. How does a small open pretrained model score on the same validation text, and how much of our gap is
@@ -284,3 +309,6 @@ QuantMind Bench 0.1 ([docs/evaluation/](../evaluation/)) has limits of its own:
     breaks does the detector miss? The detector's miss rate is known only for generated errors.
 14. Does reward v2 hold on tasks its rules have never seen, and do its −0.5 penalty and 0.30 shaping floor
     give GRPO a usable gradient?
+15. Which part of Phase 4C's gain over Phase 4B came from the number of updates, the sum of the learning
+    rates, the weight decay or the clipping, and is the gain larger than seed-to-seed variation?
+    PHASE_4C_RESULTS.md, section 10.6, designs the runs that would answer it.

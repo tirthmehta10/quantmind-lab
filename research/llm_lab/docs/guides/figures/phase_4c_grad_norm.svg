@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-labelledby="t d">
+<style>svg{--surface:#ffffff;--ink:#191919;--ink2:#666666;--grid:#e7e7e7;--axis:#c2c2c2;--s1:#257de0;--s2:#f47230}@media (prefers-color-scheme: dark){svg{--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--s1:#338ced;--s2:#e76624}}text{font-family:system-ui, -apple-system, "Segoe UI", sans-serif;font-size:12px;fill:var(--ink2)}.title{font-size:15px;font-weight:600;fill:var(--ink)}.end{fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}.grid{stroke:var(--grid);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}.line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.ref{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:5 4}.hit{fill:transparent}</style>
+<title id="t">Gradient norm before clipping</title>
+<desc id="d">median over each fiftieth of the run, against tokens processed</desc>
+<rect width="720" height="360" fill="var(--surface)"/>
+<text class="title" x="64" y="24">Gradient norm before clipping</text>
+<text x="64" y="42">median over each fiftieth of the run, against tokens processed</text>
+<line class="grid" x1="64" x2="570" y1="311.5" y2="311.5"/>
+<text x="56" y="315.5" text-anchor="end">0.5</text>
+<line class="grid" x1="64" x2="570" y1="240.3" y2="240.3"/>
+<text x="56" y="244.3" text-anchor="end">1.0</text>
+<line class="grid" x1="64" x2="570" y1="169.0" y2="169.0"/>
+<text x="56" y="173.0" text-anchor="end">1.5</text>
+<line class="grid" x1="64" x2="570" y1="97.8" y2="97.8"/>
+<text x="56" y="101.8" text-anchor="end">2.0</text>
+<line class="axis" x1="64" x2="570" y1="312" y2="312"/>
+<text x="147.6" y="330" text-anchor="middle">5 M</text>
+<text x="241.5" y="330" text-anchor="middle">10 M</text>
+<text x="335.5" y="330" text-anchor="middle">15 M</text>
+<text x="429.4" y="330" text-anchor="middle">20 M</text>
+<text x="523.3" y="330" text-anchor="middle">25 M</text>
+<text x="317.0" y="352" text-anchor="middle">tokens processed</text>
+<text transform="translate(16 196.0) rotate(-90)" text-anchor="middle">L2 norm</text>
+<line class="ref" x1="64" x2="570" y1="240.3" y2="240.3"/>
+<line class="line" stroke="var(--s1)" x1="64" x2="82" y1="62" y2="62"/>
+<text x="88" y="66">Phase 4B, median of each stretch</text>
+<line class="line" stroke="var(--s2)" x1="328" x2="346" y1="62" y2="62"/>
+<text x="352" y="66">Phase 4C, median of each stretch</text>
+<path class="line series" stroke="var(--s1)" d="M64.0,253.5 L74.3,296.1 L84.6,299.3 L94.9,299.6 L105.4,297.0 L115.7,296.1 L126.0,296.3 L136.3,294.8 L146.6,292.8 L157.0,293.9 L167.3,295.3 L177.6,290.6 L187.9,290.0 L198.2,289.6 L208.5,287.9 L219.0,283.9 L229.3,283.0 L239.6,280.2 L249.9,276.9 L260.2,280.5 L270.5,275.7 L280.8,271.5 L291.1,270.1 L301.5,269.9 L311.9,265.8 L322.2,264.4 L332.5,264.0 L342.9,260.6 L353.2,257.4 L363.5,255.5 L373.8,252.7 L384.1,251.7 L394.4,250.2 L404.7,249.4 L415.0,247.5 L425.5,242.2 L435.8,240.9 L446.1,242.1 L456.4,236.1 L466.7,236.6 L477.0,232.5 L487.4,230.7 L497.7,232.5 L508.0,232.6 L518.4,230.6 L528.8,226.2 L539.1,223.8 L549.4,226.2 L559.7,219.9 L570.0,222.0"/>
+<circle cx="570.0" cy="222.0" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>
+<circle class="hit" cx="64.0" cy="253.5" r="8"><title>Phase 4B, median of each stretch: 0.9 at 549 k</title></circle>
+<circle class="hit" cx="74.3" cy="296.1" r="8"><title>Phase 4B, median of each stretch: 0.6 at 1 M</title></circle>
+<circle class="hit" cx="84.6" cy="299.3" r="8"><title>Phase 4B, median of each stretch: 0.6 at 2 M</title></circle>
+<circle class="hit" cx="94.9" cy="299.6" r="8"><title>Phase 4B, median of each stretch: 0.6 at 2 M</title></circle>
+<circle class="hit" cx="105.4" cy="297.0" r="8"><title>Phase 4B, median of each stretch: 0.6 at 3 M</title></circle>
+<circle class="hit" cx="115.7" cy="296.1" r="8"><title>Phase 4B, median of each stretch: 0.6 at 3 M</title></circle>
+<circle class="hit" cx="126.0" cy="296.3" r="8"><title>Phase 4B, median of each stretch: 0.6 at 4 M</title></circle>
+<circle class="hit" cx="136.3" cy="294.8" r="8"><title>Phase 4B, median of each stretch: 0.6 at 4 M</title></circle>
+<circle class="hit" cx="146.6" cy="292.8" r="8"><title>Phase 4B, median of each stretch: 0.6 at 5 M</title></circle>
+<circle class="hit" cx="157.0" cy="293.9" r="8"><title>Phase 4B, median of each stretch: 0.6 at 5 M</title></circle>
+<circle class="hit" cx="167.3" cy="295.3" r="8"><title>Phase 4B, median of each stretch: 0.6 at 6 M</title></circle>
+<circle class="hit" cx="177.6" cy="290.6" r="8"><title>Phase 4B, median of each stretch: 0.6 at 7 M</title></circle>
+<circle class="hit" cx="187.9" cy="290.0" r="8"><title>Phase 4B, median of each stretch: 0.7 at 7 M</title></circle>
+<circle class="hit" cx="198.2" cy="289.6" r="8"><title>Phase 4B, median of each stretch: 0.7 at 8 M</title></circle>
+<circle class="hit" cx="208.5" cy="287.9" r="8"><title>Phase 4B, median of each stretch: 0.7 at 8 M</title></circle>
+<circle class="hit" cx="219.0" cy="283.9" r="8"><title>Phase 4B, median of each stretch: 0.7 at 9 M</title></circle>
+<circle class="hit" cx="229.3" cy="283.0" r="8"><title>Phase 4B, median of each stretch: 0.7 at 9 M</title></circle>
+<circle class="hit" cx="239.6" cy="280.2" r="8"><title>Phase 4B, median of each stretch: 0.7 at 10 M</title></circle>
+<circle class="hit" cx="249.9" cy="276.9" r="8"><title>Phase 4B, median of each stretch: 0.7 at 10 M</title></circle>
+<circle class="hit" cx="260.2" cy="280.5" r="8"><title>Phase 4B, median of each stretch: 0.7 at 11 M</title></circle>
+<circle class="hit" cx="270.5" cy="275.7" r="8"><title>Phase 4B, median of each stretch: 0.8 at 12 M</title></circle>
+<circle class="hit" cx="280.8" cy="271.5" r="8"><title>Phase 4B, median of each stretch: 0.8 at 12 M</title></circle>
+<circle class="hit" cx="291.1" cy="270.1" r="8"><title>Phase 4B, median of each stretch: 0.8 at 13 M</title></circle>
+<circle class="hit" cx="301.5" cy="269.9" r="8"><title>Phase 4B, median of each stretch: 0.8 at 13 M</title></circle>
+<circle class="hit" cx="311.9" cy="265.8" r="8"><title>Phase 4B, median of each stretch: 0.8 at 14 M</title></circle>
+<circle class="hit" cx="322.2" cy="264.4" r="8"><title>Phase 4B, median of each stretch: 0.8 at 14 M</title></circle>
+<circle class="hit" cx="332.5" cy="264.0" r="8"><title>Phase 4B, median of each stretch: 0.8 at 15 M</title></circle>
+<circle class="hit" cx="342.9" cy="260.6" r="8"><title>Phase 4B, median of each stretch: 0.9 at 15 M</title></circle>
+<circle class="hit" cx="353.2" cy="257.4" r="8"><title>Phase 4B, median of each stretch: 0.9 at 16 M</title></circle>
+<circle class="hit" cx="363.5" cy="255.5" r="8"><title>Phase 4B, median of each stretch: 0.9 at 16 M</title></circle>
+<circle class="hit" cx="373.8" cy="252.7" r="8"><title>Phase 4B, median of each stretch: 0.9 at 17 M</title></circle>
+<circle class="hit" cx="384.1" cy="251.7" r="8"><title>Phase 4B, median of each stretch: 0.9 at 18 M</title></circle>
+<circle class="hit" cx="394.4" cy="250.2" r="8"><title>Phase 4B, median of each stretch: 0.9 at 18 M</title></circle>
+<circle class="hit" cx="404.7" cy="249.4" r="8"><title>Phase 4B, median of each stretch: 0.9 at 19 M</title></circle>
+<circle class="hit" cx="415.0" cy="247.5" r="8"><title>Phase 4B, median of each stretch: 0.9 at 19 M</title></circle>
+<circle class="hit" cx="425.5" cy="242.2" r="8"><title>Phase 4B, median of each stretch: 1.0 at 20 M</title></circle>
+<circle class="hit" cx="435.8" cy="240.9" r="8"><title>Phase 4B, median of each stretch: 1.0 at 20 M</title></circle>
+<circle class="hit" cx="446.1" cy="242.1" r="8"><title>Phase 4B, median of each stretch: 1.0 at 21 M</title></circle>
+<circle class="hit" cx="456.4" cy="236.1" r="8"><title>Phase 4B, median of each stretch: 1.0 at 21 M</title></circle>
+<circle class="hit" cx="466.7" cy="236.6" r="8"><title>Phase 4B, median of each stretch: 1.0 at 22 M</title></circle>
+<circle class="hit" cx="477.0" cy="232.5" r="8"><title>Phase 4B, median of each stretch: 1.1 at 23 M</title></circle>
+<circle class="hit" cx="487.4" cy="230.7" r="8"><title>Phase 4B, median of each stretch: 1.1 at 23 M</title></circle>
+<circle class="hit" cx="497.7" cy="232.5" r="8"><title>Phase 4B, median of each stretch: 1.1 at 24 M</title></circle>
+<circle class="hit" cx="508.0" cy="232.6" r="8"><title>Phase 4B, median of each stretch: 1.1 at 24 M</title></circle>
+<circle class="hit" cx="518.4" cy="230.6" r="8"><title>Phase 4B, median of each stretch: 1.1 at 25 M</title></circle>
+<circle class="hit" cx="528.8" cy="226.2" r="8"><title>Phase 4B, median of each stretch: 1.1 at 25 M</title></circle>
+<circle class="hit" cx="539.1" cy="223.8" r="8"><title>Phase 4B, median of each stretch: 1.1 at 26 M</title></circle>
+<circle class="hit" cx="549.4" cy="226.2" r="8"><title>Phase 4B, median of each stretch: 1.1 at 26 M</title></circle>
+<circle class="hit" cx="559.7" cy="219.9" r="8"><title>Phase 4B, median of each stretch: 1.1 at 27 M</title></circle>
+<circle class="hit" cx="570.0" cy="222.0" r="8"><title>Phase 4B, median of each stretch: 1.1 at 27 M</title></circle>
+<path class="line series" stroke="var(--s2)" d="M64.0,246.4 L74.3,244.1 L84.7,245.4 L95.0,249.1 L105.3,248.9 L115.6,251.2 L126.0,256.5 L136.3,253.1 L146.6,250.6 L157.0,250.1 L167.3,248.0 L177.6,247.4 L187.9,245.9 L198.3,244.4 L208.6,240.8 L218.9,236.3 L229.2,232.1 L239.6,228.6 L249.9,225.4 L260.2,221.6 L270.5,216.7 L280.9,212.2 L291.2,204.2 L301.5,200.2 L311.8,192.4 L322.2,190.9 L332.5,185.7 L342.8,180.6 L353.2,175.3 L363.5,175.6 L373.8,168.7 L384.1,158.5 L394.4,160.6 L404.8,151.5 L415.1,149.2 L425.4,143.5 L435.8,135.3 L446.1,136.4 L456.4,127.5 L466.7,125.0 L477.0,120.4 L487.4,118.9 L497.7,116.7 L508.1,111.9 L518.4,110.2 L528.7,100.9 L539.0,98.6 L549.3,99.7 L559.7,94.3 L570.0,92.4"/>
+<circle cx="570.0" cy="92.4" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>
+<circle class="hit" cx="64.0" cy="246.4" r="8"><title>Phase 4C, median of each stretch: 1.0 at 549 k</title></circle>
+<circle class="hit" cx="74.3" cy="244.1" r="8"><title>Phase 4C, median of each stretch: 1.0 at 1 M</title></circle>
+<circle class="hit" cx="84.7" cy="245.4" r="8"><title>Phase 4C, median of each stretch: 1.0 at 2 M</title></circle>
+<circle class="hit" cx="95.0" cy="249.1" r="8"><title>Phase 4C, median of each stretch: 0.9 at 2 M</title></circle>
+<circle class="hit" cx="105.3" cy="248.9" r="8"><title>Phase 4C, median of each stretch: 0.9 at 3 M</title></circle>
+<circle class="hit" cx="115.6" cy="251.2" r="8"><title>Phase 4C, median of each stretch: 0.9 at 3 M</title></circle>
+<circle class="hit" cx="126.0" cy="256.5" r="8"><title>Phase 4C, median of each stretch: 0.9 at 4 M</title></circle>
+<circle class="hit" cx="136.3" cy="253.1" r="8"><title>Phase 4C, median of each stretch: 0.9 at 4 M</title></circle>
+<circle class="hit" cx="146.6" cy="250.6" r="8"><title>Phase 4C, median of each stretch: 0.9 at 5 M</title></circle>
+<circle class="hit" cx="157.0" cy="250.1" r="8"><title>Phase 4C, median of each stretch: 0.9 at 5 M</title></circle>
+<circle class="hit" cx="167.3" cy="248.0" r="8"><title>Phase 4C, median of each stretch: 0.9 at 6 M</title></circle>
+<circle class="hit" cx="177.6" cy="247.4" r="8"><title>Phase 4C, median of each stretch: 0.9 at 7 M</title></circle>
+<circle class="hit" cx="187.9" cy="245.9" r="8"><title>Phase 4C, median of each stretch: 1.0 at 7 M</title></circle>
+<circle class="hit" cx="198.3" cy="244.4" r="8"><title>Phase 4C, median of each stretch: 1.0 at 8 M</title></circle>
+<circle class="hit" cx="208.6" cy="240.8" r="8"><title>Phase 4C, median of each stretch: 1.0 at 8 M</title></circle>
+<circle class="hit" cx="218.9" cy="236.3" r="8"><title>Phase 4C, median of each stretch: 1.0 at 9 M</title></circle>
+<circle class="hit" cx="229.2" cy="232.1" r="8"><title>Phase 4C, median of each stretch: 1.1 at 9 M</title></circle>
+<circle class="hit" cx="239.6" cy="228.6" r="8"><title>Phase 4C, median of each stretch: 1.1 at 10 M</title></circle>
+<circle class="hit" cx="249.9" cy="225.4" r="8"><title>Phase 4C, median of each stretch: 1.1 at 10 M</title></circle>
+<circle class="hit" cx="260.2" cy="221.6" r="8"><title>Phase 4C, median of each stretch: 1.1 at 11 M</title></circle>
+<circle class="hit" cx="270.5" cy="216.7" r="8"><title>Phase 4C, median of each stretch: 1.2 at 12 M</title></circle>
+<circle class="hit" cx="280.9" cy="212.2" r="8"><title>Phase 4C, median of each stretch: 1.2 at 12 M</title></circle>
+<circle class="hit" cx="291.2" cy="204.2" r="8"><title>Phase 4C, median of each stretch: 1.3 at 13 M</title></circle>
+<circle class="hit" cx="301.5" cy="200.2" r="8"><title>Phase 4C, median of each stretch: 1.3 at 13 M</title></circle>
+<circle class="hit" cx="311.8" cy="192.4" r="8"><title>Phase 4C, median of each stretch: 1.3 at 14 M</title></circle>
+<circle class="hit" cx="322.2" cy="190.9" r="8"><title>Phase 4C, median of each stretch: 1.3 at 14 M</title></circle>
+<circle class="hit" cx="332.5" cy="185.7" r="8"><title>Phase 4C, median of each stretch: 1.4 at 15 M</title></circle>
+<circle class="hit" cx="342.8" cy="180.6" r="8"><title>Phase 4C, median of each stretch: 1.4 at 15 M</title></circle>
+<circle class="hit" cx="353.2" cy="175.3" r="8"><title>Phase 4C, median of each stretch: 1.5 at 16 M</title></circle>
+<circle class="hit" cx="363.5" cy="175.6" r="8"><title>Phase 4C, median of each stretch: 1.5 at 16 M</title></circle>
+<circle class="hit" cx="373.8" cy="168.7" r="8"><title>Phase 4C, median of each stretch: 1.5 at 17 M</title></circle>
+<circle class="hit" cx="384.1" cy="158.5" r="8"><title>Phase 4C, median of each stretch: 1.6 at 18 M</title></circle>
+<circle class="hit" cx="394.4" cy="160.6" r="8"><title>Phase 4C, median of each stretch: 1.6 at 18 M</title></circle>
+<circle class="hit" cx="404.8" cy="151.5" r="8"><title>Phase 4C, median of each stretch: 1.6 at 19 M</title></circle>
+<circle class="hit" cx="415.1" cy="149.2" r="8"><title>Phase 4C, median of each stretch: 1.6 at 19 M</title></circle>
+<circle class="hit" cx="425.4" cy="143.5" r="8"><title>Phase 4C, median of each stretch: 1.7 at 20 M</title></circle>
+<circle class="hit" cx="435.8" cy="135.3" r="8"><title>Phase 4C, median of each stretch: 1.7 at 20 M</title></circle>
+<circle class="hit" cx="446.1" cy="136.4" r="8"><title>Phase 4C, median of each stretch: 1.7 at 21 M</title></circle>
+<circle class="hit" cx="456.4" cy="127.5" r="8"><title>Phase 4C, median of each stretch: 1.8 at 21 M</title></circle>
+<circle class="hit" cx="466.7" cy="125.0" r="8"><title>Phase 4C, median of each stretch: 1.8 at 22 M</title></circle>
+<circle class="hit" cx="477.0" cy="120.4" r="8"><title>Phase 4C, median of each stretch: 1.8 at 23 M</title></circle>
+<circle class="hit" cx="487.4" cy="118.9" r="8"><title>Phase 4C, median of each stretch: 1.9 at 23 M</title></circle>
+<circle class="hit" cx="497.7" cy="116.7" r="8"><title>Phase 4C, median of each stretch: 1.9 at 24 M</title></circle>
+<circle class="hit" cx="508.1" cy="111.9" r="8"><title>Phase 4C, median of each stretch: 1.9 at 24 M</title></circle>
+<circle class="hit" cx="518.4" cy="110.2" r="8"><title>Phase 4C, median of each stretch: 1.9 at 25 M</title></circle>
+<circle class="hit" cx="528.7" cy="100.9" r="8"><title>Phase 4C, median of each stretch: 2.0 at 25 M</title></circle>
+<circle class="hit" cx="539.0" cy="98.6" r="8"><title>Phase 4C, median of each stretch: 2.0 at 26 M</title></circle>
+<circle class="hit" cx="549.3" cy="99.7" r="8"><title>Phase 4C, median of each stretch: 2.0 at 26 M</title></circle>
+<circle class="hit" cx="559.7" cy="94.3" r="8"><title>Phase 4C, median of each stretch: 2.0 at 27 M</title></circle>
+<circle class="hit" cx="570.0" cy="92.4" r="8"><title>Phase 4C, median of each stretch: 2.0 at 27 M</title></circle>
+<text class="end" x="580.0" y="96.4">4C</text>
+<text class="end" x="580.0" y="226.0">4B</text>
+<text class="end" x="578.0" y="244.3">clip at 1.0</text>
+</svg>

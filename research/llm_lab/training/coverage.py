@@ -33,6 +33,18 @@ never, 36.8% once, 18.4% twice, 8.0% three times or more. Positions within T
 of a shard's start can only be reached by fewer starts, so they are covered a
 little less often.
 
+GROUPED DRAWS (Phase 4C). A run with train.draw_size = m x B calls batch(draw_size,
+T, g) once every m updates and serves its windows B at a time, in order
+(pretrain.WindowSource). run_windows(..., draw_size=...) replays that: the
+draws are those of a run with batch_size = draw_size, cut into updates of B.
+So the run with B = 1 and draw_size = 4 has exactly the windows of the run with
+B = 4, in the same order, and therefore exactly its coverage.
+
+THE FINGERPRINT. fingerprint() chains SHA-256 over the T + 1 tokens of every
+replayed window, in order, as pretrain.chain does over the windows a run
+reads. The chain a run reports equals the chain of its replay when the run
+read exactly the replayed windows.
+
 SHAPES. S shards; n_s tokens in shard s; W windows of T + 1 tokens.
 """
 
@@ -83,17 +95,35 @@ def target_counts(lengths: np.ndarray, windows: list[tuple[int, int]], block_siz
     return [np.cumsum(d[:-1], dtype=np.int32) for d in diffs]
 
 
-def run_windows(view, batch_size: int, block_size: int, updates: int, data_seed: int) -> list[tuple[int, int]]:
-    """Every (shard, start) the run draws, in order: updates x batch_size windows."""
+def run_windows(view, batch_size: int, block_size: int, updates: int, data_seed: int,
+                draw_size: int | None = None) -> list[tuple[int, int]]:
+    """
+    Every (shard, start) the run reads, in order: updates x batch_size windows. With draw_size (a multiple of
+    batch_size) the sampler draws draw_size windows at a time and the run takes them batch_size per update.
+    """
+    draw = draw_size or batch_size
+    if draw % batch_size:
+        raise ValueError(f"draw_size {draw} is not a multiple of batch_size {batch_size}")
     usable = shard_lengths(view) - block_size - 1                          # (S,)
     if (usable <= 0).all():
         raise ValueError(f"no shard holds {block_size + 1} tokens")
     generator = torch.Generator().manual_seed(data_seed)                     # as pretrain.train seeds its window stream
+    total = updates * batch_size
     windows = []
-    for _ in range(updates):
-        shard, start = replay_starts(usable, batch_size, generator)
+    for _ in range(-(-total // draw)):                                       # whole draws, the last one perhaps partly used
+        shard, start = replay_starts(usable, draw, generator)
         windows += list(zip(shard.tolist(), start.tolist()))
-    return windows
+    return windows[:total]
+
+
+def fingerprint(view, windows: list[tuple[int, int]], block_size: int, digest: str = "") -> str:
+    """The chain pretrain.chain builds over these windows' tokens, in order: sha256(h || T + 1 tokens as int64)."""
+    import hashlib
+    segments = view.segments()
+    for shard, start in windows:
+        tokens = np.asarray(segments[shard][start:start + block_size + 1], dtype=np.int64)    # (T + 1,)
+        digest = hashlib.sha256(bytes.fromhex(digest) + tokens.tobytes()).hexdigest()
+    return digest
 
 
 def verify_against_batch(view, batch_size: int, block_size: int, updates: int, data_seed: int) -> int:
@@ -107,6 +137,26 @@ def verify_against_batch(view, batch_size: int, block_size: int, updates: int, d
         rebuilt = np.stack([np.asarray(segments[s][p:p + block_size + 1], dtype=np.int64) for s, p in zip(shard, start)])
         if not (np.array_equal(rebuilt[:, :-1], x.numpy()) and np.array_equal(rebuilt[:, 1:], y.numpy())):
             raise AssertionError(f"update {update}: the replayed windows are not the windows batch() draws")
+    return updates
+
+
+def verify_source(view, batch_size: int, block_size: int, updates: int, data_seed: int, draw_size: int | None = None) -> int:
+    """
+    The first `updates` updates of the driver's own window source (pretrain.WindowSource), rebuilt from the
+    replayed (shard, start) of run_windows and compared token for token. Returns the updates checked.
+    """
+    from research.llm_lab.training import pretrain as pt                   # the driver imports nothing from here
+    source = pt.WindowSource(view, batch_size, block_size, draw_size, torch.Generator().manual_seed(data_seed))
+    windows = run_windows(view, batch_size, block_size, updates, data_seed, draw_size)
+    segments = view.segments()
+    for update in range(updates):
+        x, y = source.next()                                                 # (B, T) each
+        part = windows[update * batch_size:(update + 1) * batch_size]
+        rebuilt = np.stack([np.asarray(segments[s][p:p + block_size + 1], dtype=np.int64) for s, p in part])
+        if not (np.array_equal(rebuilt[:, :-1], x.numpy()) and np.array_equal(rebuilt[:, 1:], y.numpy())):
+            raise AssertionError(f"update {update}: the window source does not read the replayed windows")
+    if source.fingerprint != fingerprint(view, windows, block_size):
+        raise AssertionError("the window source's fingerprint differs from the replay's")
     return updates
 
 
@@ -132,14 +182,14 @@ def chunk_shares(view, times: list[np.ndarray]) -> np.ndarray:
 
 
 def coverage(view, batch_size: int, block_size: int, updates: int, data_seed: int,
-             byte_lengths: np.ndarray | None = None) -> dict:
+             byte_lengths: np.ndarray | None = None, draw_size: int | None = None) -> dict:
     """
     What the run's targets cover in the view: positions, bytes of text, chunks
     and companies, against the Poisson expectation. byte_lengths (V,): bytes of
     text per token id (0 for end-of-text), for the byte figures.
     """
     lengths = shard_lengths(view)                                          # (S,)
-    windows = run_windows(view, batch_size, block_size, updates, data_seed)
+    windows = run_windows(view, batch_size, block_size, updates, data_seed, draw_size)
     times = target_counts(lengths, windows, block_size)                    # [(n_s,)]
     targets = np.concatenate([t[1:] for t in times])                       # every targetable position, all shards
     processed = updates * batch_size * block_size
@@ -148,7 +198,8 @@ def coverage(view, batch_size: int, block_size: int, updates: int, data_seed: in
     hist = np.bincount(np.minimum(targets, 4), minlength=5)                # 0, 1, 2, 3, 4 or more
     poisson = [math.exp(-lam) * lam ** k / math.factorial(k) for k in range(4)]
     out = {
-        "updates": updates, "batch_size": batch_size, "block_size": block_size, "data_seed": data_seed,
+        "updates": updates, "batch_size": batch_size, "draw_size": draw_size or batch_size, "block_size": block_size,
+        "data_seed": data_seed,
         "windows": len(windows), "tokens_processed": processed, "view_tokens": int(lengths.sum()),
         "targetable_positions": int(len(targets)), "usable_starts": usable, "lambda": round(lam, 5),
         "passes_by_count": round(processed / int(lengths.sum()), 5),
@@ -205,9 +256,12 @@ def main(argv=None) -> int:
     tokenizer = BPETokenizer.load(root / "tokenizers" / f"{cfg.tokenizer}.json")
     view = pt.TokenStream(root / "tokens" / cfg.tokenizer / "train", cfg.train_bytes)       # the train view pretrain.open_data opens
     checked = verify_against_batch(view, cfg.batch_size, model_cfg.block_size, VERIFY_UPDATES, cfg.data_seed)
+    checked_source = verify_source(view, cfg.batch_size, model_cfg.block_size, VERIFY_UPDATES, cfg.data_seed, cfg.draw_size)
     byte_lengths = np.asarray([len(b) for b in tokenizer.token_bytes] + [0] * len(tokenizer.special_tokens))
-    result = {"config": str(args.config), "verified_updates": checked,
-              **coverage(view, cfg.batch_size, model_cfg.block_size, updates, cfg.data_seed, byte_lengths),
+    windows = run_windows(view, cfg.batch_size, model_cfg.block_size, updates, cfg.data_seed, cfg.draw_size)
+    result = {"config": str(args.config), "verified_updates": checked, "verified_source_updates": checked_source,
+              **coverage(view, cfg.batch_size, model_cfg.block_size, updates, cfg.data_seed, byte_lengths, cfg.draw_size),
+              "fingerprint": fingerprint(view, windows, model_cfg.block_size),
               "token_types": token_types(view, model_cfg.vocab_size)}
     print(f"{updates:,} updates x {cfg.batch_size} windows x {model_cfg.block_size:,} tokens = {result['tokens_processed']:,} tokens "
           f"processed over a view of {result['view_tokens']:,} ({result['passes_by_count']} passes by count)")
@@ -217,7 +271,9 @@ def main(argv=None) -> int:
           f"3 times {result['times_targeted_share']['3']:.2%}, 4+ {result['times_targeted_share']['4_or_more']:.2%}")
     print(f"text bytes covered {result['covered_text_bytes']:,} of {result['view_text_bytes']:,} ({result['covered_text_share']:.2%}); "
           f"chunks touched {result['chunks_touched']:,} of {result['chunks']:,}; companies touched {result['companies_touched']} "
-          f"of {result['companies']}; replay checked against batch() for {checked} updates")
+          f"of {result['companies']}; replay checked against batch() for {checked} updates and against the driver's "
+          f"window source for {checked_source}")
+    print(f"fingerprint of the {result['windows']:,} windows, in order: {result['fingerprint']}")
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")

@@ -243,6 +243,25 @@ def test_attention_profile_of_heads_that_cannot_choose():
         assert r["entropy_bits"] == pytest.approx(float(np.mean(np.log2(t + 1))), abs=0.01)
 
 
+def test_the_replay_of_a_one_window_run_reads_the_batch_runs_windows(shards):
+    """Phase 4C: batch 1 drawn 4 at a time replays exactly the windows of batch 4, in order."""
+    from research.llm_lab.training import coverage as cv
+    model_cfg = SimpleNamespace(block_size=8)
+    one = SimpleNamespace(batch_size=1, data_seed=1338, draw_size=4)
+    four = SimpleNamespace(batch_size=4, data_seed=1338, draw_size=None)
+    assert pe.replay(shards, model_cfg, one, 12) == pe.replay(shards, model_cfg, four, 3)
+    assert pe.replay(shards, model_cfg, four, 3) == cv.run_windows(shards, 4, 8, 3, 1338)
+    assert pe.replay(shards, model_cfg, one, 6) == pe.replay(shards, model_cfg, four, 2)[:6]     # stops inside a draw
+    assert pe.replay(shards, model_cfg, SimpleNamespace(batch_size=1, data_seed=1338, draw_size=None), 4) != \
+        pe.replay(shards, model_cfg, four, 1)                                      # without draw_size: other windows
+
+
+def test_another_runs_figures_cannot_overwrite_phase_4b(monkeypatch):
+    monkeypatch.setattr(pe, "CONFIG", pe.LAB / "configs" / "pretrain_nano_2048_b1.json")
+    with pytest.raises(SystemExit, match="phase_4b"):
+        pe.run_figures()
+
+
 def test_first_windows_are_laid_end_to_end(shards):
     x = pe.first_windows(shards, T=8, n=5)
     first = np.asarray(shards.segments()[0], dtype=np.int64)
@@ -256,3 +275,14 @@ def test_decay_factor_is_the_product_of_the_schedule():
     rates = [0.05, 0.1] + [0.01 + 0.5 * 0.09 * (1 + math.cos(math.pi * (s - 2) / 8)) for s in range(2, 10)]
     assert pe.decay_factor(cfg, 10) == pytest.approx(math.prod(1 - 0.5 * r for r in rates))
     assert pe.decay_factor(cfg, 0) == 1.0
+
+
+def test_a_relative_out_folder_is_the_folder_it_names_not_one_inside_the_lab(tmp_path, monkeypatch):
+    from pathlib import Path
+    from research.llm_lab.training import scaling_study as ss
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(pe, "OUT", Path("results") / "phase_x")          # as `--out results/phase_x` from the repository root
+    wanted = tmp_path.resolve() / "results" / "phase_x"
+    assert Path(pe.study()["out"]) == wanted
+    assert ss.out_dir(pe.study()) == wanted and wanted.is_dir()
+    assert not (pe.LAB / "results").exists()

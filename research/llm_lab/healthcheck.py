@@ -45,6 +45,7 @@ EVAL = ARTIFACTS / "eval" / "phase_3_6"
 EVAL37 = ARTIFACTS / "eval" / "phase_3_7"
 EVAL4A = ARTIFACTS / "eval" / "phase_4a"
 EVAL4B = ARTIFACTS / "eval" / "phase_4b"
+EVAL4C = ARTIFACTS / "eval" / "phase_4c"
 STATUSES = ("PASS", "FAIL", "WARNING", "BLOCKED", "NOT TESTED")
 ML_LIBRARIES = ("torch", "mlx", "transformers", "peft", "trl")   # the repository's own definition (test_guards.py, test_char_lm.py);
                                                                 # numpy and pandas are production dependencies of yfinance
@@ -495,10 +496,15 @@ def training_throughput():
 
 def pretraining_run():
     """Phase 4B: the first pretraining run finished as approved, its checkpoints load, and how it scored against the n-gram."""
+    return _pretraining(EVAL4B, "Phase 4B")
+
+
+def _pretraining(folder: Path, phase: str):
+    """A pretraining run's row from what it and its evaluation left in `folder`: run_report, checkpoints, score."""
     import math
-    path = EVAL4B / "run_report.json"
+    path = folder / "run_report.json"
     if not path.exists():
-        return "NOT TESTED", "no Phase 4B pretraining run saved (training.pretrain --approved --report ...)", {}
+        return "NOT TESTED", f"no {phase} pretraining run saved (training.pretrain --approved --report ...)", {}
     r = json.loads(path.read_text())
     steps, stop = r["run_config"]["steps"], r["stop_step"]
     tokens = stop * r["run_config"]["batch_size"] * r["model_config"]["block_size"]
@@ -509,20 +515,25 @@ def pretraining_run():
     problems, unsaved = [], []
     if not all(math.isfinite(x["loss"]) and math.isfinite(x["grad_norm"]) for x in r["steps"]):
         problems.append("a non-finite loss or gradient norm in the run")
-    checks = EVAL4B / "checkpoints.json"
+    checks = folder / "checkpoints.json"
     if checks.exists():
         c = json.loads(checks.read_text())
         bad = sorted(n for n, f in c["files"].items() if not f.get("logits_finite"))
-        resumed = c.get("resume", {}).get("next_batch_matches_replay")
+        resume = c.get("resume", {})
+        # Phase 4B checked the next batch after a resume; Phase 4C retrains a resumed leg and compares its windows and weights
+        resumed = resume.get("next_batch_matches_replay", resume.get("fingerprint_matches"))
         detail += (f"; {len(c['files'])} checkpoints load safely, {len(c['files']) - len(bad)} give finite logits; "
                    f"the resumed data position matches the replay: {resumed}")
+        if "largest_weight_difference" in resume:
+            detail += (f" (resumed weights within {resume['largest_weight_difference']:.1e} of the run's own: "
+                       "the Apple GPU is not bit-reproducible)")
         if bad:
             problems.append(f"non-finite logits from {', '.join(bad)}")
         if resumed is False:
             problems.append("the resumed data position does not match the replay")
     else:
         unsaved.append("checkpoint checks")
-    score = EVAL4B / "score.json"
+    score = folder / "score.json"
     if score.exists():
         s = json.loads(score.read_text())
         gpt, ngram = s["models"]["final"]["val"]["bits_per_byte"], s["models"]["ngram_120MB"]["val"]["bits_per_byte"]
@@ -541,9 +552,35 @@ def pretraining_run():
     return "PASS", detail, data
 
 
+def second_pretraining_run():
+    """Phase 4C: the run with one sequence per update finished, read Phase 4B's windows in order, its checkpoints load."""
+    if not (EVAL4C / "run_report.json").exists():
+        return "NOT TESTED", ("no Phase 4C pretraining run saved (configs/pretrain_nano_2048_b1.json, training.pretrain "
+                              "--approved --report ...)"), {}
+    status, detail, data = _pretraining(EVAL4C, "Phase 4C")
+    windows = json.loads((EVAL4C / "run_report.json").read_text()).get("windows") or {}
+    got, want = windows.get("fingerprint"), None
+    if (EVAL4C / "integrity.json").exists():
+        same = json.loads((EVAL4C / "integrity.json").read_text())["same"]
+        want = next((v["a"] for k, v in same.items() if k.startswith("training windows: fingerprint")), None)
+    if got is None or want is None:
+        detail += "; the run's window fingerprint could not be compared with Phase 4B's"
+        status = "WARNING" if status == "PASS" else status
+    elif got != want:
+        return "FAIL", detail + f"; the run did not read Phase 4B's windows (fingerprint {got[:8]} against {want[:8]})", data
+    else:
+        detail += f"; it read Phase 4B's {windows.get('windows', 0):,} windows in order (fingerprint {got[:8]})"
+    if (EVAL4C / "compare.json").exists():
+        d = json.loads((EVAL4C / "compare.json").read_text()).get("val_best_4c_minus_4b")
+        if d:
+            detail += f"; val, Phase 4C minus Phase 4B: {d['difference']:+.4f} [{d['ci95'][0]:+.4f}, {d['ci95'][1]:+.4f}]"
+            data["val_4c_minus_4b"] = d["difference"]
+    return status, detail, data
+
+
 def missing():
-    return "NOT TESTED", ("not built or not run yet: pretraining beyond the first run (Phase 4B: 3,355 updates over the first 120 MB of the "
-                          "369.6 MB train split); supervised fine-tuning, LoRA and reinforcement learning (not started, by instruction); "
+    return "NOT TESTED", ("not built or not run yet: pretraining beyond the same 120 MB of the 369.6 MB train split (Phase 4B: 3,355 "
+                          "updates of 4 windows; Phase 4C: 13,420 updates of 1 window, one seed each); a 512-token or multi-seed run; supervised fine-tuning, LoRA and reinforcement learning (not started, by instruction); "
                           "a model that follows the benchmark's answer format; licensed market prices, news and analyst estimates "
                           "(synthetic fixtures only); 10-Q, 8-K and earnings-release text (approved and deferred; its size is not estimated yet)"), {}
 
@@ -560,6 +597,7 @@ CHECKS = [
     ("answers", "anti-hallucination validator (3.7)", validator), ("answers", "reward v2 (3.7)", reward_v2),
     ("evaluation", "real-world scenarios (3.7)", scenarios_check), ("models", "Phase 4 smoke test (3.7)", smoke_test),
     ("resources", "training throughput (4A)", training_throughput), ("models", "first pretraining run (4B)", pretraining_run),
+    ("models", "second pretraining run (4C)", second_pretraining_run),
     ("production", "WhatsApp guards", whatsapp_guards), ("roadmap", "missing capabilities", missing),
 ]
 
@@ -570,7 +608,7 @@ def run_all() -> list[Check]:
 
 def report(checks: list[Check]) -> str:
     width = max(len(c.name) for c in checks)
-    lines = ["QuantMind Lab healthcheck (Phase 4B)", ""]
+    lines = ["QuantMind Lab healthcheck (Phase 4C)", ""]
     for c in checks:
         lines.append(f"  {c.status:10}  {c.name:{width}}  {c.detail}")
     counts = {s: sum(1 for c in checks if c.status == s) for s in STATUSES}

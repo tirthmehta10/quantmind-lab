@@ -69,6 +69,8 @@ TRAIN_BYTES = 120_000_000           # the token files' budget: all 32,942 chunks
 LABEL = ss.size_label(TRAIN_BYTES)  # "120MB"
 OUT = LAB / "artifacts" / "eval" / "phase_4b"
 RUN = LAB / "artifacts" / "checkpoints" / "pretrain_nano_2048"
+CONFIG = pt.DEFAULT_CONFIG          # the run's config (--config): Phase 4C passes configs/pretrain_nano_2048_b1.json
+NGRAM_DIR: Path | None = None       # where the 120 MB n-gram's scores are (--ngram-dir); None: OUT. Phase 4C reuses Phase 4B's
 PHASE3 = LAB / "artifacts" / "eval" / "scaling_study_100mb"
 PHASE3_STEMS = {"ngram_100MB": "baseline_bpe4096_100MB", "phase3_nano_100MB": "arm_bpe4096_100MB_nano_long"}
 MODELS = ("untrained", "best", "final")
@@ -86,11 +88,21 @@ PARTS = ("ngram", "score", "curve", "repetition", "memorisation", "context", "in
 # --------------------------------------------------------------------------- #
 def study() -> dict:
     """The 100 MB study's settings (views, n-gram, memorisation), writing into OUT."""
-    return {**ss.load_config(LAB / "configs" / "scaling_study_100mb.json"), "name": "phase_4b", "out": str(OUT)}
+    # absolute: scaling_study.out_dir reads a relative "out" as inside the lab, not the working directory
+    return {**ss.load_config(LAB / "configs" / "scaling_study_100mb.json"), "name": OUT.name, "out": str(Path(OUT).resolve())}
 
 
 def run_config():
-    return pt.load_config(pt.DEFAULT_CONFIG)
+    return pt.load_config(CONFIG)
+
+
+def ngram_dir() -> Path:
+    return NGRAM_DIR or OUT
+
+
+def replay(view, model_cfg, cfg, updates: int) -> list[tuple[int, int]]:
+    """The (shard, start) of every window the run read in its first `updates` updates, in order (its draw size included)."""
+    return cv.run_windows(view, cfg.batch_size, model_cfg.block_size, updates, cfg.data_seed, cfg.draw_size)
 
 
 def final_path(steps: int, run: Path | None = None) -> Path:
@@ -164,7 +176,7 @@ def run_score(device) -> dict:
         ss.save_scores(OUT / f"arm_{TOKENIZER}_{LABEL}_{name}.npz", scores[name])
         result["models"][name] = {view: summary(s) for view, s in scores[name].items()}
         result["model_seconds"][name] = round(time.perf_counter() - t0, 1)
-    scores["ngram_120MB"] = {view: ss.load_score(OUT / f"baseline_{TOKENIZER}_{LABEL}.npz", view) for view in ss.EVAL_VIEWS}
+    scores["ngram_120MB"] = {view: ss.load_score(ngram_dir() / f"baseline_{TOKENIZER}_{LABEL}.npz", view) for view in ss.EVAL_VIEWS}
     for key, stem in PHASE3_STEMS.items():
         scores[key] = {view: ss.load_score(PHASE3 / f"{stem}.npz", view) for view in ss.EVAL_VIEWS}
     for key in ("ngram_120MB", *PHASE3_STEMS):
@@ -198,6 +210,12 @@ def run_curve(device) -> dict:
 
 
 def run_repetition(device=None) -> dict:
+    """ss.run_repetition reads the n-gram's scores from OUT: a run that reuses another folder's n-gram gets a copy first."""
+    import shutil
+    for suffix in (".npz", ".json"):
+        name = f"baseline_{TOKENIZER}_{LABEL}{suffix}"
+        if ngram_dir() != OUT and not (OUT / name).exists():
+            shutil.copy2(ngram_dir() / name, OUT / name)
     return ss.run_repetition(study(), TOKENIZER, TRAIN_BYTES)
 
 
@@ -249,7 +267,7 @@ def run_memorisation(device) -> dict:
     table = ss.train_hash_table(cfg_s, TRAIN_BYTES)                            # every 50-byte window of the 120 MB
     byte_val = stream.TokenStream(root / "tokens" / "bytes" / "val", cfg_s["eval_bytes"]).array()
     train = views["train"]
-    windows = cv.run_windows(train, cfg.batch_size, model_cfg.block_size, cfg.steps, cfg.data_seed)
+    windows = replay(train, model_cfg, cfg, cfg.steps)
     share = cv.chunk_shares(train, cv.target_counts(cv.shard_lengths(train), windows, model_cfg.block_size))   # (K,)
     result = {"window_bytes": mem["window_bytes"], "samples": mem["samples"],
               "natural_copy_rate_val": round(ce.copy_rate(ce.window_hashes(byte_val, mem["window_bytes"]), table), 4),
@@ -474,11 +492,11 @@ def run_inside(device=None) -> dict:
     train = pt.TokenStream(root / "tokens" / cfg.tokenizer / "train", cfg.train_bytes)    # the view open_data trains on
 
     def reads(updates):
-        windows = cv.run_windows(train, cfg.batch_size, model_cfg.block_size, updates, cfg.data_seed)
+        windows = replay(train, model_cfg, cfg, updates)
         return input_counts(train, windows, model_cfg.block_size, model_cfg.vocab_size)
 
     untrained = pt.build_model(model_cfg, cfg.seed, cpu).eval()                 # the run's step-0 weights
-    trained = {"final": load(final_path(cfg.steps), cpu), "best": load(RUN / "best.pt", cpu)}
+    trained = {"final": load(final_path(cfg.steps, RUN), cpu), "best": load(RUN / "best.pt", cpu)}
     if same_weights(trained["best"][0], trained["final"][0]):
         del trained["best"]
     counts = reads(int(trained["final"][1]["step"]))
@@ -584,7 +602,7 @@ def run_bench(device=None) -> dict:
     scenarios = scenarios[:BENCH_LIMIT] if BENCH_LIMIT else scenarios
     _, cfg = run_config()
     tokenizer = pt.lab_path(cfg.dataset) / "tokenizers" / f"{cfg.tokenizer}.json"
-    paths = {f"{RUN.name}:best": RUN / "best.pt", f"{RUN.name}:final": final_path(cfg.steps)}
+    paths = {f"{RUN.name}:best": RUN / "best.pt", f"{RUN.name}:final": final_path(cfg.steps, RUN)}
     models = load_models(torch.device("cpu"))
     names = list(paths)[:1] if same_weights(models["best"], models["final"]) else list(paths)   # identical: run once
     result = {"scenarios": len(scenarios), "runs": {}}
@@ -696,6 +714,8 @@ def figures(report: dict, curve: dict | None, ngram_val: float | None, phase4a: 
 
 
 def run_figures(device=None) -> dict:
+    if CONFIG != pt.DEFAULT_CONFIG:
+        raise SystemExit("the figures part draws Phase 4B's figures (phase_4b_*.svg); another run has its own (eval/phase_4c.py)")
     report = json.loads((OUT / "run_report.json").read_text(encoding="utf-8"))
     ngram = read(f"baseline_{TOKENIZER}_{LABEL}.json")
     phase4a = json.loads(PHASE4A.read_text(encoding="utf-8")) if PHASE4A.exists() else None
@@ -754,7 +774,7 @@ def markdown() -> str:
 
 
 def main(argv=None) -> int:
-    global RUN, OUT, BENCH_LIMIT
+    global RUN, OUT, BENCH_LIMIT, CONFIG, NGRAM_DIR
     ap = argparse.ArgumentParser(description="Phase 4B evaluation of the pretrained GPT.")
     ap.add_argument("--all", action="store_true", help="every part, in order")
     ap.add_argument("--only", nargs="+", choices=PARTS)
@@ -762,8 +782,12 @@ def main(argv=None) -> int:
     ap.add_argument("--run-dir", type=Path, help=f"the run's checkpoint folder (default {RUN})")
     ap.add_argument("--out", type=Path, help=f"where the results go (default {OUT})")
     ap.add_argument("--bench-limit", type=int, help="bench part: only the first N scenarios (for a dry run)")
+    ap.add_argument("--config", type=Path, help=f"the run's config (default {CONFIG.name})")
+    ap.add_argument("--ngram-dir", type=Path, help="the folder holding the 120 MB n-gram's scores (default --out)")
     args = ap.parse_args(argv)
-    RUN, OUT, BENCH_LIMIT = args.run_dir or RUN, args.out or OUT, args.bench_limit
+    resolve = lambda path: None if path is None else Path(path).resolve()          # relative to the working directory
+    RUN, OUT, BENCH_LIMIT = resolve(args.run_dir or RUN), resolve(args.out or OUT), args.bench_limit
+    CONFIG, NGRAM_DIR = resolve(args.config or CONFIG), resolve(args.ngram_dir)
     parts = PARTS if args.all else (args.only or ())
     if not parts:
         ap.error("give --all or --only PART ...")

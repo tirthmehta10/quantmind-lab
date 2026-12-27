@@ -76,3 +76,23 @@ def test_token_types_counts_the_ids_that_occur(view):
     r = cv.token_types(view, 257)
     used = set(np.concatenate([np.asarray(s) for s in view.segments()]).tolist())
     assert r == {"vocab_size": 257, "ids_used": len(used), "ids_unused": 257 - len(used)}
+
+
+def test_grouped_draws_replay_the_batch_runs_windows(view):
+    four = cv.run_windows(view, 4, 8, 5, data_seed=11)
+    one = cv.run_windows(view, 1, 8, 20, data_seed=11, draw_size=4)
+    assert one == four                                                  # B = 1 from draws of 4: the same windows, in order
+    assert cv.run_windows(view, 1, 8, 6, data_seed=11, draw_size=4) == four[:6]    # a partly used last draw
+    assert cv.run_windows(view, 1, 8, 20, data_seed=11) != four        # one window per draw is another sequence
+    assert cv.verify_source(view, 1, 8, 20, 11, draw_size=4) == 20     # the driver's window source reads them
+    a, b = cv.coverage(view, 1, 8, 20, 11, draw_size=4), cv.coverage(view, 4, 8, 5, 11)
+    assert (a["covered_positions"], a["tokens_processed"]) == (b["covered_positions"], b["tokens_processed"])
+    with pytest.raises(ValueError, match="multiple"):
+        cv.run_windows(view, 2, 8, 4, data_seed=11, draw_size=3)
+
+
+def test_the_fingerprint_changes_with_the_order_or_any_window(view):
+    w = cv.run_windows(view, 2, 8, 4, data_seed=3)
+    f = cv.fingerprint(view, w, 8)
+    assert f == cv.fingerprint(view, list(w), 8) and len(f) == 64
+    assert cv.fingerprint(view, w[::-1], 8) != f and cv.fingerprint(view, w[:-1], 8) != f

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-labelledby="t d">
+<style>svg{--surface:#ffffff;--ink:#191919;--ink2:#666666;--grid:#e7e7e7;--axis:#c2c2c2;--s1:#257de0;--s2:#f47230}@media (prefers-color-scheme: dark){svg{--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--s1:#338ced;--s2:#e76624}}text{font-family:system-ui, -apple-system, "Segoe UI", sans-serif;font-size:12px;fill:var(--ink2)}.title{font-size:15px;font-weight:600;fill:var(--ink)}.end{fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}.grid{stroke:var(--grid);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}.line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.ref{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:5 4}.hit{fill:transparent}</style>
+<title id="t">How much of the training text was ever a target</title>
+<desc id="d">share of the 120 MB view&#x27;s positions, against tokens processed</desc>
+<rect width="720" height="360" fill="var(--surface)"/>
+<text class="title" x="64" y="24">How much of the training text was ever a target</text>
+<text x="64" y="42">share of the 120 MB view&#x27;s positions, against tokens processed</text>
+<line class="grid" x1="64" x2="570" y1="312.0" y2="312.0"/>
+<text x="56" y="316.0" text-anchor="end">0%</text>
+<line class="grid" x1="64" x2="570" y1="265.6" y2="265.6"/>
+<text x="56" y="269.6" text-anchor="end">20%</text>
+<line class="grid" x1="64" x2="570" y1="219.2" y2="219.2"/>
+<text x="56" y="223.2" text-anchor="end">40%</text>
+<line class="grid" x1="64" x2="570" y1="172.8" y2="172.8"/>
+<text x="56" y="176.8" text-anchor="end">60%</text>
+<line class="grid" x1="64" x2="570" y1="126.4" y2="126.4"/>
+<text x="56" y="130.4" text-anchor="end">80%</text>
+<line class="grid" x1="64" x2="570" y1="80.0" y2="80.0"/>
+<text x="56" y="84.0" text-anchor="end">100%</text>
+<line class="axis" x1="64" x2="570" y1="312" y2="312"/>
+<text x="64.0" y="330" text-anchor="middle">0</text>
+<text x="156.1" y="330" text-anchor="middle">5 M</text>
+<text x="248.1" y="330" text-anchor="middle">10 M</text>
+<text x="340.2" y="330" text-anchor="middle">15 M</text>
+<text x="432.2" y="330" text-anchor="middle">20 M</text>
+<text x="524.3" y="330" text-anchor="middle">25 M</text>
+<text x="317.0" y="352" text-anchor="middle">tokens processed</text>
+<text transform="translate(16 196.0) rotate(-90)" text-anchor="middle">% of positions</text>
+<line class="line" stroke="var(--s1)" x1="64" x2="82" y1="62" y2="62"/>
+<text x="88" y="66">random windows, with replacement (measured)</text>
+<line class="line" stroke="var(--s2)" x1="405" x2="423" y1="62" y2="62"/>
+<text x="429" y="66">one pass in order, without replacement</text>
+<path class="line series" stroke="var(--s1)" d="M64.0,312.0 L114.6,289.7 L165.2,269.5 L215.8,251.7 L266.4,235.0 L317.0,220.5 L367.6,207.3 L418.2,195.1 L468.8,184.1 L519.4,174.3 L570.0,165.1"/>
+<circle cx="570.0" cy="165.1" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>
+<circle class="hit" cx="64.0" cy="312.0" r="8"><title>random windows, with replacement (measured): 0% at 0</title></circle>
+<circle class="hit" cx="114.6" cy="289.7" r="8"><title>random windows, with replacement (measured): 10% at 3 M</title></circle>
+<circle class="hit" cx="165.2" cy="269.5" r="8"><title>random windows, with replacement (measured): 18% at 5 M</title></circle>
+<circle class="hit" cx="215.8" cy="251.7" r="8"><title>random windows, with replacement (measured): 26% at 8 M</title></circle>
+<circle class="hit" cx="266.4" cy="235.0" r="8"><title>random windows, with replacement (measured): 33% at 11 M</title></circle>
+<circle class="hit" cx="317.0" cy="220.5" r="8"><title>random windows, with replacement (measured): 39% at 14 M</title></circle>
+<circle class="hit" cx="367.6" cy="207.3" r="8"><title>random windows, with replacement (measured): 45% at 16 M</title></circle>
+<circle class="hit" cx="418.2" cy="195.1" r="8"><title>random windows, with replacement (measured): 50% at 19 M</title></circle>
+<circle class="hit" cx="468.8" cy="184.1" r="8"><title>random windows, with replacement (measured): 55% at 22 M</title></circle>
+<circle class="hit" cx="519.4" cy="174.3" r="8"><title>random windows, with replacement (measured): 59% at 25 M</title></circle>
+<circle class="hit" cx="570.0" cy="165.1" r="8"><title>random windows, with replacement (measured): 63% at 27 M</title></circle>
+<path class="line series" stroke="var(--s2)" d="M64.0,312.0 L114.6,288.8 L165.2,265.6 L215.8,242.4 L266.4,219.2 L317.0,196.0 L367.6,172.8 L418.2,149.6 L468.8,126.4 L519.4,103.2 L570.0,80.0"/>
+<circle cx="570.0" cy="80.0" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>
+<circle class="hit" cx="64.0" cy="312.0" r="8"><title>one pass in order, without replacement: 0% at 0</title></circle>
+<circle class="hit" cx="114.6" cy="288.8" r="8"><title>one pass in order, without replacement: 10% at 3 M</title></circle>
+<circle class="hit" cx="165.2" cy="265.6" r="8"><title>one pass in order, without replacement: 20% at 5 M</title></circle>
+<circle class="hit" cx="215.8" cy="242.4" r="8"><title>one pass in order, without replacement: 30% at 8 M</title></circle>
+<circle class="hit" cx="266.4" cy="219.2" r="8"><title>one pass in order, without replacement: 40% at 11 M</title></circle>
+<circle class="hit" cx="317.0" cy="196.0" r="8"><title>one pass in order, without replacement: 50% at 14 M</title></circle>
+<circle class="hit" cx="367.6" cy="172.8" r="8"><title>one pass in order, without replacement: 60% at 16 M</title></circle>
+<circle class="hit" cx="418.2" cy="149.6" r="8"><title>one pass in order, without replacement: 70% at 19 M</title></circle>
+<circle class="hit" cx="468.8" cy="126.4" r="8"><title>one pass in order, without replacement: 80% at 22 M</title></circle>
+<circle class="hit" cx="519.4" cy="103.2" r="8"><title>one pass in order, without replacement: 90% at 25 M</title></circle>
+<circle class="hit" cx="570.0" cy="80.0" r="8"><title>one pass in order, without replacement: 100% at 27 M</title></circle>
+<text class="end" x="580.0" y="84.0">without</text>
+<text class="end" x="580.0" y="169.1">with replacement</text>
+</svg>

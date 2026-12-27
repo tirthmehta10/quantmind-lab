@@ -279,7 +279,8 @@ ARTIFACTS = Path(__file__).resolve().parent.parent / "artifacts"            # wh
 
 # Pretraining runs (training/pretrain.py) keep their checkpoints beside no tokenizer file of their own:
 # the BPE tokenizer is the dataset's. Each such run offers best.pt and its final state.
-PRETRAINED = {"pretrain_nano_2048": Path("datasets") / "pretrain" / "v1" / "tokenizers" / "bpe4096.json"}
+PRETRAINED = {"pretrain_nano_2048": Path("datasets") / "pretrain" / "v1" / "tokenizers" / "bpe4096.json",       # Phase 4B
+              "pretrain_nano_2048_b1": Path("datasets") / "pretrain" / "v1" / "tokenizers" / "bpe4096.json"}    # Phase 4C
 NEW_TOKENS_BPE = 128            # the answer allowance of a BPE model, in tokens: the reserve of the Phase 3.7 prompt-fit check
 
 

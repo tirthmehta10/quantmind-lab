@@ -22,7 +22,8 @@ ourselves, with Claude as an optional fallback instead of the main engine.
 | 3.7 | Data quality, the instruction format, reward engineering and Phase 4 readiness | **Done**: every data item has an inventory row and a licence decision. Two revenue rules were tested against 194 income statements, and neither is reliable where they disagree, so a versioned corrections table records the figure each statement presents; the frozen datasets are unchanged. A contamination audit leaves 2 companies, 933 pretraining chunks and 347 QA records out of checkpoint selection. An instruction format with 13 tasks: a pilot of 100 records (94 real, 6 synthetic), and 24,270 training and 3,102 development records converted. Before its fixes, the grounding check refused 64 of 26,810 held-out human references in error (0.239%); 62 were fixed and 2 remain. Reward v2 on held-out corrupted answers: false acceptance 0.0718% (RL dev) and 0.0346% (RL train), where v1 accepts 88%; false rejection 0.36% and 0%. 14 briefing fixtures, 16 real-world scenarios, nine learning guides, and a smoke test of the Phase 4 setup that passed every check. "Held out" means held out from the rule-writing: every figure is from train or development splits, and the sealed test splits were not opened. No fine-tuning and no RL; the smoke test's 43 updates are the only training |
 | 4A | Before the Phase 4 run: the identical-output symptom traced, and the training speed measured | **Done**: the identical text for three questions is a historical Phase 3.5 result. The current code calls the model 0 times for the 28 blocked prompts, and two display defects that made the old symptom look current were fixed. Awake on mains power, the driver's update runs at 36,768 tokens/s on the real text. Over 15 minutes the fanless laptop slows from 37,260 to 31,628 tokens/s (84.9%), so the run takes about 13.4 minutes. `torch.compile` was 1.59 times faster in a short run. bf16 followed fp32 within 0.00047 over 40 updates, but was slower. Nothing else changed the speed measurably. A learning guide and a healthcheck row. No model was trained |
 | 4B | The first pretraining run: the nano GPT trained once from scratch on 10-K text, then evaluated, tried in a playground and given the benchmark | **Done**: 3,355 updates, 27.5 M tokens from the first 120 MB of the 369.6 MB train split (63% of those 120 MB predicted at least once, about a fifth of the corpus), 12.8 minutes on the Apple GPU. Dev fell at every evaluation, so the best checkpoint is the final one. On companies it never saw it scores 1.247 bits per byte: 1.517 better than untrained, but 0.307 worse than a Kneser-Ney n-gram fitted to the same text (0.940) and 0.246 worse than the Phase 3 nano, which made 24,000 updates. It trails on new text too, against the prediction. No measurable memorisation; context beyond 256 tokens unused. It answers 0 of the 28 benchmark scenarios (end-of-text is its first token after every prompt) and guesses at multiple choice. A local playground, a learning guide with charts, a healthcheck row |
-| 4 | Pretraining a small GPT; Hugging Face model loading | **In progress**: the first run is done (4B). The next run, with more updates, waits for the owner's approval. Hugging Face loading not started |
+| 4C | The second pretraining run: the same model, initial weights and tokens in the same order, with one sequence per update instead of four | **Done**: 13,420 updates in 15.8 minutes, on battery with the owner's go-ahead. Both pre-registered hypotheses failed: at equal tokens Phase 4C was lower at every point (0.21 nats per token at the end), at equal updates higher at every point. On companies it never saw it scores 1.169 bits per byte, 0.0785 (0.0765 to 0.081) better than 4B, but still 0.229 worse than the n-gram and 0.168 worse than the Phase 3 nano. It clipped 77.7% of its updates, as predicted, without instability. It uses context up to about 1,000 tokens (4B: 256) and copies no training text. Benchmark: 0 of 28, every answer still empty; a diagnostic shows why (end-of-text after a blank line and a long text) without changing the benchmark. One seed, and the batch changed the update count, the sum of the learning rates, the decay and the clipping together, so no single cause is shown. A learning guide with both runs' charts; five experiments designed, not run |
+| 4 | Pretraining a small GPT; Hugging Face model loading | **In progress**: two runs are done (4B, 4C). The next one, which separates the parts of Phase 4C's gain, waits for the owner's approval. Hugging Face loading not started |
 | 5 | Supervised fine-tuning, LoRA / QLoRA (MLX) | Planned |
 | 6 | Reward engineering, GRPO experiments | Planned |
 | 7 | Evaluation harness, optimisation, local inference, bot integration behind a flag | Planned |
@@ -41,7 +42,7 @@ From the repository root:
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                      # all lab tests (932, under a minute)
+.venv-research/bin/python -m pytest                                      # all lab tests (982, under a minute)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm     # train (~2 s)
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm --device mps --no-save
 ```
@@ -54,6 +55,7 @@ Learning material: [Phase 1: tokenizer and bigram](docs/01_tokenizer_and_bigram.
 [Phase 3.7: results](docs/evaluation/PHASE_3_7_RESULTS.md),
 [Phase 4A: results](docs/evaluation/PHASE_4A_RESULTS.md),
 [Phase 4B: results](docs/evaluation/PHASE_4B_RESULTS.md),
+[Phase 4C: results](docs/evaluation/PHASE_4C_RESULTS.md),
 [guide: the financial knowledge graph](docs/guides/financial_knowledge_graph.md).
 Phase 3.7 guides, each with the maths, a worked example and code that a test runs:
 [dataset engineering](docs/guides/dataset_engineering.md),
@@ -67,6 +69,7 @@ Phase 3.7 guides, each with the maths, a worked example and code that a test run
 [RL prerequisites](docs/guides/rl_prerequisites.md).
 Phase 4A guide, in the same form: [training performance](docs/guides/training_performance.md).
 Phase 4B guide, with the run's charts: [pretraining](docs/guides/pretraining.md).
+Phase 4C guide, with both runs' charts: [batches, gradient noise and the optimizer](docs/guides/batch_size_and_optimization.md).
 Research notes: [analysis of two papers](docs/research/PAPER_ANALYSIS.md),
 [references](docs/research/REFERENCES.md),
 [experiment register](docs/research/EXPERIMENTS.md),
@@ -164,6 +167,23 @@ caffeinate -i .venv-research/bin/python -u -m research.llm_lab.training.pretrain
 .venv-research/bin/python -m research.llm_lab.bench run pretrain_nano_2048:best     # the 28 development scenarios
 ```
 
+Phase 4C, the second pretraining run, with one sequence per update. Its checks, run and evaluation
+(section 12 of [its results](docs/evaluation/PHASE_4C_RESULTS.md) has every command):
+
+```bash
+C=research/llm_lab/configs/pretrain_nano_2048_b1.json
+.venv-research/bin/python -m research.llm_lab.training.integrity --b $C \
+  --reference-report research/llm_lab/artifacts/eval/phase_4b/run_report.json        # the two runs start from the same place
+caffeinate -i .venv-research/bin/python -u -m research.llm_lab.training.pretrain --config $C --approved --keep-every 250 \
+  --report research/llm_lab/artifacts/eval/phase_4c/run_report.json                 # 13,420 updates, about 16 minutes
+.venv-research/bin/python -m research.llm_lab.eval.phase_4c --only checkpoints determinism reconcile reconcile_4c compare samples figures
+.venv-research/bin/python -m research.llm_lab.eval.end_of_text --checkpoint research/llm_lab/artifacts/checkpoints/pretrain_nano_2048_b1/best.pt \
+  --config $C --out research/llm_lab/artifacts/eval/phase_4c/end_of_text_4c.json   # why the answers are empty
+.venv-research/bin/python -m research.llm_lab.demos.playground --pretrained \
+  --run-dir research/llm_lab/artifacts/checkpoints/pretrain_nano_2048_b1 --compare    # the playground on Phase 4C
+.venv-research/bin/python -m research.llm_lab.bench run pretrain_nano_2048_b1:best  # the 28 development scenarios
+```
+
 ---
 
 ## Layout
@@ -228,7 +248,7 @@ Phase 3: the data platform
   graph/kg.py                   knowledge graph: DuckDB stores edges, NetworkX walks them
   configs/scaling_study.json    every setting of the study
   configs/scaling_study_*.json  its follow-ups: second seed, 24,000 steps, 100 MB, the order-6 baseline
-  docs/guides/                  one learning guide per component: the graph, nine from Phase 3.7, one each from Phases 4A and 4B
+  docs/guides/                  one learning guide per component: the graph, nine from Phase 3.7, one each from Phases 4A, 4B and 4C
   docs/research/                paper analysis, references, experiment register, limitations,
                                 architecture and designs
   docs/ROADMAP.md               status and next milestones
@@ -284,6 +304,15 @@ Phase 4B: the first pretraining run
   demos/playground_bpe.py       the playground for the BPE checkpoints (demos/playground.py --pretrained)
   docs/guides/pretraining.md    one training step, embeddings, attention, AdamW, the schedule, with the run's charts
   docs/evaluation/PHASE_4B_RESULTS.md   the pre-registration and the results
+
+Phase 4C: the second pretraining run
+  configs/pretrain_nano_2048_b1.json    Phase 4B's configuration with one sequence per update (13,420 updates)
+  training/integrity.py         before a comparison: the two runs' weights, text, windows, budget and schedule checked
+  eval/gradient_probe.py        the gradient noise scale at saved checkpoints, and a run's clipping record
+  eval/end_of_text.py           why a pretrained model's answer is empty: the first token, prompt endings, calibration
+  eval/phase_4c.py              the two runs compared, checkpoints and determinism, the reconciliation, samples, charts
+  docs/guides/batch_size_and_optimization.md   batches, gradient noise, clipping, AdamW's decay, coverage, end-of-text
+  docs/evaluation/PHASE_4C_RESULTS.md   the pre-registration and the results
 ```
 
 Planned additions keep the same split: `data/sources/prices.py`, `quant/models/`
@@ -490,6 +519,23 @@ Documents: [results](docs/evaluation/PHASE_4A_RESULTS.md), [guide](docs/guides/t
 
 Documents: [results](docs/evaluation/PHASE_4B_RESULTS.md), [guide](docs/guides/pretraining.md).
 
+**Phase 4C (done): the second pretraining run.** Approved by the owner, pre-registered, then run once.
+
+- **The run.** The same model, initial weights and 27.5 M tokens in the same order as Phase 4B, with one
+  sequence of 2,048 tokens per update instead of four: 13,420 updates in 15.8 minutes, on battery with the
+  owner's go-ahead. No NaN, no spike; dev fell at every evaluation. 77.7% of updates clipped, as predicted.
+- **The answer.** 1.169 bits per byte on companies it never saw: 0.0785 better than Phase 4B, still behind
+  the n-gram (0.940) and the Phase 3 nano (1.001). The prediction, that the two runs would agree at equal
+  tokens, failed, and so did its rival, that they would agree at equal updates.
+- **Why, so far.** Unknown. The batch changed the noise, the update count, the sum of the learning rates,
+  the weight decay's effect and the clipping together, and one seed cannot separate them. Section 10.6 of
+  the results designs the runs that can, and section 10.7 recommends them as the next experiment.
+- **What it does.** It uses context up to about 1,000 tokens, writes fewer invented figures per token, and
+  still answers nothing on the benchmark: a diagnostic shows it ends text after a blank line and a long
+  text, as its training chunks do.
+
+Documents: [results](docs/evaluation/PHASE_4C_RESULTS.md), [guide](docs/guides/batch_size_and_optimization.md).
+
 **Phase 3b: prices.** Blocked on a decision about the price source (see
 [the roadmap](docs/research/ARCHITECTURE_AND_ROADMAP.md), section 9). With
 prices: labels, price-based factors, and the first walk-forward test of the
@@ -497,9 +543,9 @@ baselines and of each factor.
 
 **Phase 4: Pretraining and Hugging Face.** The setup is chosen and its smoke test passed
 ([readiness](docs/evaluation/PHASE_4_READINESS.md)): the nano shape at T = 2,048, BPE-4,096 and 8,192
-tokens per update. The first run is done (Phase 4B) and did not beat the n-gram. The next run, proposed in
-[its results](docs/evaluation/PHASE_4B_RESULTS.md) (section 8), keeps the tokens and makes four times as
-many updates; it waits for the owner's approval. Sized by the Phase 3 scaling
+tokens per update. Two runs are done (Phases 4B and 4C), and neither beat the n-gram. The next experiment, designed in
+[Phase 4C's results](docs/evaluation/PHASE_4C_RESULTS.md) (sections 10.6 and 10.7), separates the parts of
+Phase 4C's gain and measures one seed-to-seed difference; it waits for the owner's approval. Sized by the Phase 3 scaling
 study: BPE tokens, 100 MB of text, and the nano GPT trained for half an hour
 and more (saved at intervals) before any larger model, because training time
 was the limit and the larger model did not pay for its cost. Target: beat

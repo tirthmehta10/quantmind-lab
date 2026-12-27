@@ -498,7 +498,8 @@ def real(steps: int = REAL_MAX_UPDATES, config: str | Path | None = None, say: C
         rows = run["state"]["steps"]
         seconds = [r["seconds"] for r in rows]
         t0 = time.perf_counter()
-        path = pretrain.save_latest(scratch / "timed_latest.pt", run["model"], run["optimizer"], torch.Generator(), steps,
+        source = pretrain.WindowSource(data.train, cfg.batch_size, model_cfg.block_size, cfg.draw_size, torch.Generator())
+        path = pretrain.save_latest(scratch / "timed_latest.pt", run["model"], run["optimizer"], source, steps,
                                     run["state"], data, model_cfg, cfg)
         save_seconds = time.perf_counter() - t0
         size_mb = path.stat().st_size / MB

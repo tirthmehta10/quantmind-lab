@@ -60,6 +60,15 @@ How to read it:
 | [E40](#e40-updates-or-tokens) | Updates or tokens? | finding |
 | [E41](#e41-copying-context-and-what-the-weights-learned) | Copying, context, and what the weights learned | finding |
 | [E42](#e42-the-benchmark-with-a-model-that-reads-whole-prompts) | The benchmark with a model that reads whole prompts | negative, as expected |
+| [E43](#e43-do-the-two-runs-start-from-the-same-place) | Do the two runs start from the same place? | finding |
+| [E44](#e44-one-sequence-per-update-instead-of-four) | One sequence per update instead of four | negative for the prediction: both hypotheses failed |
+| [E45](#e45-clipping-and-the-noise-scale-at-one-sequence-per-update) | Clipping and the noise scale at one sequence per update | finding |
+| [E46](#e46-phase-4bs-two-scores-12550-and-12474) | Phase 4B's two scores, 1.2550 and 1.2474 | finding |
+| [E47](#e47-why-the-benchmarks-answers-are-empty) | Why the benchmark's answers are empty | finding |
+| [E48](#e48-the-benchmark-with-phase-4c) | The benchmark with Phase 4C | negative, as predicted |
+| [E49](#e49-invented-figures-and-coherence-in-free-samples) | Invented figures and coherence in free samples | finding |
+| [E50](#e50-context-use-memorisation-and-weights-in-phase-4c) | Context use, memorisation and weights in Phase 4C | finding |
+| [E51](#e51-is-a-resume-on-the-apple-gpu-exact) | Is a resume on the Apple GPU exact? | finding |
 
 ---
 
@@ -827,6 +836,120 @@ it started. The run trained the nano GPT once from fresh weights. Results are un
   cannot separate numerical and evidence errors until a model writes an answer.
 - **Details:** [PHASE_4B_RESULTS.md](../evaluation/PHASE_4B_RESULTS.md), Section 6.
 
+## Phase 4C: the second pretraining run
+
+### E43. Do the two runs start from the same place?
+
+- **Question.** Before Phase 4C: are its initial weights, tokenizer, training text, windows, evaluation and
+  token budget those of Phase 4B, so that only the batch and what follows from it differ?
+- **Result.** `training/integrity.py` compared 14 items and found all of them the same, among them the
+  SHA-256 of the initial weights and the (shard, start) of all 13,420 windows in order, as one fingerprint.
+  The step-0 dev loss, rebuilt on the Apple GPU, is 8.348850 in both. After the run, its own fingerprint
+  matched.
+- **Verdict.** Finding: the runs differ only in the batch, the update count and the warm-up counted in
+  updates (819,200 tokens in both).
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Sections 1.2 and 2.2.
+
+### E44. One sequence per update instead of four
+
+- **Question.** On the same 27,484,160 tokens, does one 2,048-token sequence per update (13,420 updates)
+  end where four per update (3,355 updates, Phase 4B) did?
+- **Baseline.** Phase 4B: 1.2474 bits per byte on val. Prediction, registered before the run: within
+  ±0.03 of it (H-tokens: the loss follows the tokens read).
+- **Result.**
+  - Val: 1.1689 (1.124 to 1.217). Phase 4C minus Phase 4B: −0.0785 (−0.0810 to −0.0765), paired by company,
+    and −0.077 to −0.080 on every view, the training sample included.
+  - Dev at equal tokens: lower at all 14 pairs, by 0.06 to 0.25 nats per token, 0.21 at the end. Phase 4C
+    reached Phase 4B's final dev loss after 63% of the tokens.
+  - Dev at equal updates: higher at all 13 pairs, by 0.43 to 0.95.
+  - Still behind the 120 MB n-gram (+0.2285) and the Phase 3 nano (+0.1677), but a quarter and a third
+    closer than Phase 4B.
+- **Verdict.** Negative for the prediction: H-tokens failed, and so did its rival, which said the curves
+  would agree at equal updates. One seed each. The batch changed the update count, the sum of the learning
+  rates, the decay product, Adam's horizons and the clipping together, so no single cause is shown.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Sections 3 and 4.
+
+### E45. Clipping and the noise scale at one sequence per update
+
+- **Question.** Does Phase 4C clip most of its updates, as predicted, and is that instability?
+- **Result.** 77.7% of updates were clipped, and every one from 12.3 M tokens on. The prediction's
+  thresholds held, but clipping passed half of the updates at about 8 M tokens, not 2 M. The largest norm
+  after the warm-up was 6.10, 4.4 times the median, and the dev loss fell at all 54 evaluations. At the
+  same token counts the probe found B_simple of 3.9 to 12.1 windows (Phase 4B: 11.3 to 73.5).
+- **Verdict.** Finding: ordinary behaviour, as in Phase 4B. The clip reweighted most of Phase 4C's updates;
+  whether that helped is not separated.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 5.
+
+### E46. Phase 4B's two scores, 1.2550 and 1.2474
+
+- **Question.** Why did one checkpoint score 1.2550 during training and 1.2474 in E09?
+- **Result.** The scoring (32 windows, every position, against every token once with at least 1,024 tokens
+  of context) accounts for −0.0065, the text (the dev selection view against val) for −0.0011: together
+  exactly −0.0076. Phase 4C: 1.1852, 1.1733, 1.1689. The in-training score has a standard error of 0.029.
+- **Verdict.** Finding: two texts and two scorings, not a discrepancy.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 6.
+
+### E47. Why the benchmark's answers are empty
+
+- **Question.** What makes both pretrained models stop at once after every benchmark prompt?
+- **Result.**
+  - End-of-text is the most probable first token after all 28 prompts: p 0.45 to 0.62 for Phase 4B, 0.24
+    to 0.71 for Phase 4C.
+  - Phase 4B stops because of the closing blank line: after one newline its p is 0.031 and it writes.
+    Phase 4C also counts length: its p follows the prompt's length (Spearman +0.93), and on real text its
+    end-of-text prediction rises 35-fold with the distance since the last boundary (the truth: about
+    360-fold; Phase 4B: 2.2-fold). Greedy decoding stops at 64% of real chunk ends with Phase 4C, 22% with
+    Phase 4B.
+  - No temperature changes a greedy answer. With end-of-text forbidden, as a diagnostic, both write 10-K
+    headings.
+- **Verdict.** Finding: the empty answer is what pretraining on 10-K chunks teaches. The benchmark was not
+  changed and end-of-text was not suppressed.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 7.2.
+
+### E48. The benchmark with Phase 4C
+
+- **Question.** Does one sequence per update change the benchmark result?
+- **Baseline.** E42.
+- **Result.** Answer mode: 0 of 28, every answer empty, as predicted. Multiple choice: 13 of 28 (29.5% to
+  64.2%) against a chance rate of 28%, just above guessing by the lab's rule; Phase 4B had 11 of 28.
+- **Verdict.** Negative, as predicted.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 7.1.
+
+### E49. Invented figures and coherence in free samples
+
+- **Question.** Does the lower loss show in what the models write?
+- **Result.** 8 prompts × 8 seeds, 60 tokens each. Phase 4C writes fewer numbers: 5.07 against 6.73 per
+  100 tokens (−1.63, from −2.85 to −0.61, over prompts). Malformed numbers (0.21 against 0.31 per 100
+  tokens) and repeated phrases do not differ measurably. Every figure is invented in both, and neither
+  keeps a financial statement coherent for a sentence.
+- **Verdict.** Finding.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 8.
+
+### E50. Context use, memorisation and weights in Phase 4C
+
+- **Question.** E41's questions, for Phase 4C.
+- **Result.**
+  - Context: scored with 256 tokens, Phase 4C is 0.0008 worse than with its full window, and with 1,024
+    tokens 0.0022 better (Phase 4B: 0.0053 and 0.0050 better).
+  - Copying: 0 of 11,990 sampled 50-byte windows occur in the training text.
+  - The unread embedding rows ended at 0.47892 of their initial values, the decay product, to 1.5 × 10⁻⁵.
+  - First-block heads spread their attention over hundreds of tokens; three third-block heads are sharp,
+    with 10% to 14% of their attention on the previous token.
+- **Verdict.** Finding: Phase 4C uses context up to about 1,000 tokens (Phase 4B: 256); no measurable
+  memorisation.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 4.6.
+
+### E51. Is a resume on the Apple GPU exact?
+
+- **Question.** Resumed from its step 250 and trained to 500, does the run reproduce its own step 500?
+- **Result.** The resumed leg served exactly the run's windows (the same fingerprint) and gave the same dev
+  loss to 3 × 10⁻⁸, but weights up to 1.5 × 10⁻⁵ apart. One update repeated from the same state differs
+  by about 10⁻⁹ on the Apple GPU and not at all on the CPU, and two resumes differ from each other as much
+  as from the run.
+- **Verdict.** Finding: the resume restores everything the code controls; the Apple GPU does not repeat an
+  update bit for bit.
+- **Details:** [PHASE_4C_RESULTS.md](../evaluation/PHASE_4C_RESULTS.md), Section 2.3.
+
 ---
 
 ## What has been built and counted
@@ -845,11 +968,13 @@ These are inventory figures, not experiments. They are printed by `research.llm_
 | Factor panel | 388,488 values over 131 month-end dates |
 | Knowledge graph | 1,793 nodes, 124,761 edges |
 | Benchmark scenarios | 28 in 14 categories (QuantMind Bench 0.1); 8 data-quality scenarios and 151 robustness variants (Phase 3.6); 14 briefing fixtures and 16 real-world scenarios (Phase 3.7) |
-| Automated tests | 932 (879 at the end of Phase 4A, 857 at the end of Phase 3.7, 673 at the end of Phase 3.6) |
+| Automated tests | 982 (932 at the end of Phase 4B, 879 at the end of Phase 4A, 857 at the end of Phase 3.7, 673 at the end of Phase 3.6) |
 
 ## Not yet run
 
 No experiment exists yet for: any forecast on real prices, any trading simulation, fine-tuning of a
 pretrained model, reinforcement learning, a score on a sealed test split, a score on a held-out
-benchmark, a second pretraining run or seed, or a model that follows the benchmark's answer format. A
-model whose window holds a whole benchmark prompt exists since Phase 4B (E42).
+benchmark, a second seed of either pretraining run, pretraining beyond the first 120 MB of the training
+split, or a model that follows the benchmark's answer format. A model whose window holds a whole benchmark
+prompt exists since Phase 4B (E42), and a second pretraining run, with one sequence per update, since
+Phase 4C (E44).

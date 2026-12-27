@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-labelledby="t d">
+<style>svg{--surface:#ffffff;--ink:#191919;--ink2:#666666;--grid:#e7e7e7;--axis:#c2c2c2;--s1:#257de0;--s2:#f47230}@media (prefers-color-scheme: dark){svg{--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--s1:#338ced;--s2:#e76624}}text{font-family:system-ui, -apple-system, "Segoe UI", sans-serif;font-size:12px;fill:var(--ink2)}.title{font-size:15px;font-weight:600;fill:var(--ink)}.end{fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}.grid{stroke:var(--grid);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}.line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.ref{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:5 4}.hit{fill:transparent}</style>
+<title id="t">How often the gradient was clipped</title>
+<desc id="d">share of the updates in each fiftieth of the run with a norm above 1.0</desc>
+<rect width="720" height="360" fill="var(--surface)"/>
+<text class="title" x="64" y="24">How often the gradient was clipped</text>
+<text x="64" y="42">share of the updates in each fiftieth of the run with a norm above 1.0</text>
+<line class="grid" x1="64" x2="570" y1="312.0" y2="312.0"/>
+<text x="56" y="316.0" text-anchor="end">0%</text>
+<line class="grid" x1="64" x2="570" y1="265.6" y2="265.6"/>
+<text x="56" y="269.6" text-anchor="end">20%</text>
+<line class="grid" x1="64" x2="570" y1="219.2" y2="219.2"/>
+<text x="56" y="223.2" text-anchor="end">40%</text>
+<line class="grid" x1="64" x2="570" y1="172.8" y2="172.8"/>
+<text x="56" y="176.8" text-anchor="end">60%</text>
+<line class="grid" x1="64" x2="570" y1="126.4" y2="126.4"/>
+<text x="56" y="130.4" text-anchor="end">80%</text>
+<line class="grid" x1="64" x2="570" y1="80.0" y2="80.0"/>
+<text x="56" y="84.0" text-anchor="end">100%</text>
+<line class="axis" x1="64" x2="570" y1="312" y2="312"/>
+<text x="147.6" y="330" text-anchor="middle">5 M</text>
+<text x="241.5" y="330" text-anchor="middle">10 M</text>
+<text x="335.5" y="330" text-anchor="middle">15 M</text>
+<text x="429.4" y="330" text-anchor="middle">20 M</text>
+<text x="523.3" y="330" text-anchor="middle">25 M</text>
+<text x="317.0" y="352" text-anchor="middle">tokens processed</text>
+<text transform="translate(16 196.0) rotate(-90)" text-anchor="middle">% of updates clipped</text>
+<line class="line" stroke="var(--s1)" x1="64" x2="82" y1="62" y2="62"/>
+<text x="88" y="66">Phase 4B</text>
+<line class="line" stroke="var(--s2)" x1="160" x2="178" y1="62" y2="62"/>
+<text x="184" y="66">Phase 4C</text>
+<path class="line series" stroke="var(--s1)" d="M64.0,273.9 L74.3,305.1 L84.6,312.0 L94.9,312.0 L105.4,312.0 L115.7,312.0 L126.0,312.0 L136.3,312.0 L146.6,308.5 L157.0,312.0 L167.3,312.0 L177.6,312.0 L187.9,312.0 L198.2,312.0 L208.5,312.0 L219.0,308.6 L229.3,312.0 L239.6,312.0 L249.9,312.0 L260.2,312.0 L270.5,308.5 L280.8,312.0 L291.1,312.0 L301.5,308.5 L311.9,308.6 L322.2,294.7 L332.5,308.5 L342.9,301.6 L353.2,301.6 L363.5,287.8 L373.8,284.3 L384.1,267.0 L394.4,273.9 L404.7,253.1 L415.0,260.1 L425.5,216.5 L435.8,197.7 L446.1,208.1 L456.4,170.0 L466.7,156.2 L477.0,138.9 L487.4,114.6 L497.7,125.0 L508.0,107.7 L518.4,97.1 L528.8,90.4 L539.1,83.5 L549.4,86.9 L559.7,80.0 L570.0,80.0"/>
+<circle cx="570.0" cy="80.0" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>
+<circle class="hit" cx="64.0" cy="273.9" r="8"><title>Phase 4B: 16% at 549 k</title></circle>
+<circle class="hit" cx="74.3" cy="305.1" r="8"><title>Phase 4B: 3% at 1 M</title></circle>
+<circle class="hit" cx="84.6" cy="312.0" r="8"><title>Phase 4B: 0% at 2 M</title></circle>
+<circle class="hit" cx="94.9" cy="312.0" r="8"><title>Phase 4B: 0% at 2 M</title></circle>
+<circle class="hit" cx="105.4" cy="312.0" r="8"><title>Phase 4B: 0% at 3 M</title></circle>
+<circle class="hit" cx="115.7" cy="312.0" r="8"><title>Phase 4B: 0% at 3 M</title></circle>
+<circle class="hit" cx="126.0" cy="312.0" r="8"><title>Phase 4B: 0% at 4 M</title></circle>
+<circle class="hit" cx="136.3" cy="312.0" r="8"><title>Phase 4B: 0% at 4 M</title></circle>
+<circle class="hit" cx="146.6" cy="308.5" r="8"><title>Phase 4B: 1% at 5 M</title></circle>
+<circle class="hit" cx="157.0" cy="312.0" r="8"><title>Phase 4B: 0% at 5 M</title></circle>
+<circle class="hit" cx="167.3" cy="312.0" r="8"><title>Phase 4B: 0% at 6 M</title></circle>
+<circle class="hit" cx="177.6" cy="312.0" r="8"><title>Phase 4B: 0% at 7 M</title></circle>
+<circle class="hit" cx="187.9" cy="312.0" r="8"><title>Phase 4B: 0% at 7 M</title></circle>
+<circle class="hit" cx="198.2" cy="312.0" r="8"><title>Phase 4B: 0% at 8 M</title></circle>
+<circle class="hit" cx="208.5" cy="312.0" r="8"><title>Phase 4B: 0% at 8 M</title></circle>
+<circle class="hit" cx="219.0" cy="308.6" r="8"><title>Phase 4B: 1% at 9 M</title></circle>
+<circle class="hit" cx="229.3" cy="312.0" r="8"><title>Phase 4B: 0% at 9 M</title></circle>
+<circle class="hit" cx="239.6" cy="312.0" r="8"><title>Phase 4B: 0% at 10 M</title></circle>
+<circle class="hit" cx="249.9" cy="312.0" r="8"><title>Phase 4B: 0% at 10 M</title></circle>
+<circle class="hit" cx="260.2" cy="312.0" r="8"><title>Phase 4B: 0% at 11 M</title></circle>
+<circle class="hit" cx="270.5" cy="308.5" r="8"><title>Phase 4B: 1% at 12 M</title></circle>
+<circle class="hit" cx="280.8" cy="312.0" r="8"><title>Phase 4B: 0% at 12 M</title></circle>
+<circle class="hit" cx="291.1" cy="312.0" r="8"><title>Phase 4B: 0% at 13 M</title></circle>
+<circle class="hit" cx="301.5" cy="308.5" r="8"><title>Phase 4B: 1% at 13 M</title></circle>
+<circle class="hit" cx="311.9" cy="308.6" r="8"><title>Phase 4B: 1% at 14 M</title></circle>
+<circle class="hit" cx="322.2" cy="294.7" r="8"><title>Phase 4B: 7% at 14 M</title></circle>
+<circle class="hit" cx="332.5" cy="308.5" r="8"><title>Phase 4B: 1% at 15 M</title></circle>
+<circle class="hit" cx="342.9" cy="301.6" r="8"><title>Phase 4B: 4% at 15 M</title></circle>
+<circle class="hit" cx="353.2" cy="301.6" r="8"><title>Phase 4B: 4% at 16 M</title></circle>
+<circle class="hit" cx="363.5" cy="287.8" r="8"><title>Phase 4B: 10% at 16 M</title></circle>
+<circle class="hit" cx="373.8" cy="284.3" r="8"><title>Phase 4B: 12% at 17 M</title></circle>
+<circle class="hit" cx="384.1" cy="267.0" r="8"><title>Phase 4B: 19% at 18 M</title></circle>
+<circle class="hit" cx="394.4" cy="273.9" r="8"><title>Phase 4B: 16% at 18 M</title></circle>
+<circle class="hit" cx="404.7" cy="253.1" r="8"><title>Phase 4B: 25% at 19 M</title></circle>
+<circle class="hit" cx="415.0" cy="260.1" r="8"><title>Phase 4B: 22% at 19 M</title></circle>
+<circle class="hit" cx="425.5" cy="216.5" r="8"><title>Phase 4B: 41% at 20 M</title></circle>
+<circle class="hit" cx="435.8" cy="197.7" r="8"><title>Phase 4B: 49% at 20 M</title></circle>
+<circle class="hit" cx="446.1" cy="208.1" r="8"><title>Phase 4B: 45% at 21 M</title></circle>
+<circle class="hit" cx="456.4" cy="170.0" r="8"><title>Phase 4B: 61% at 21 M</title></circle>
+<circle class="hit" cx="466.7" cy="156.2" r="8"><title>Phase 4B: 67% at 22 M</title></circle>
+<circle class="hit" cx="477.0" cy="138.9" r="8"><title>Phase 4B: 75% at 23 M</title></circle>
+<circle class="hit" cx="487.4" cy="114.6" r="8"><title>Phase 4B: 85% at 23 M</title></circle>
+<circle class="hit" cx="497.7" cy="125.0" r="8"><title>Phase 4B: 81% at 24 M</title></circle>
+<circle class="hit" cx="508.0" cy="107.7" r="8"><title>Phase 4B: 88% at 24 M</title></circle>
+<circle class="hit" cx="518.4" cy="97.1" r="8"><title>Phase 4B: 93% at 25 M</title></circle>
+<circle class="hit" cx="528.8" cy="90.4" r="8"><title>Phase 4B: 96% at 25 M</title></circle>
+<circle class="hit" cx="539.1" cy="83.5" r="8"><title>Phase 4B: 99% at 26 M</title></circle>
+<circle class="hit" cx="549.4" cy="86.9" r="8"><title>Phase 4B: 97% at 26 M</title></circle>
+<circle class="hit" cx="559.7" cy="80.0" r="8"><title>Phase 4B: 100% at 27 M</title></circle>
+<circle class="hit" cx="570.0" cy="80.0" r="8"><title>Phase 4B: 100% at 27 M</title></circle>
+<path class="line series" stroke="var(--s2)" d="M64.0,219.4 L74.3,212.0 L84.7,220.2 L95.0,228.3 L105.3,241.9 L115.6,245.3 L126.0,259.4 L136.3,259.2 L146.6,237.0 L157.0,253.1 L167.3,233.2 L177.6,241.3 L187.9,228.0 L198.3,220.6 L208.6,198.6 L218.9,176.1 L229.2,149.0 L239.6,132.8 L249.9,114.5 L260.2,101.6 L270.5,91.3 L280.9,86.0 L291.2,82.6 L301.5,80.0 L311.8,80.0 L322.2,80.0 L332.5,80.0 L342.8,80.0 L353.2,80.0 L363.5,80.0 L373.8,80.0 L384.1,80.0 L394.4,80.0 L404.8,80.0 L415.1,80.0 L425.4,80.0 L435.8,80.0 L446.1,80.0 L456.4,80.0 L466.7,80.0 L477.0,80.0 L487.4,80.0 L497.7,80.0 L508.1,80.0 L518.4,80.0 L528.7,80.0 L539.0,80.0 L549.3,80.0 L559.7,80.0 L570.0,80.0"/>
+<circle cx="570.0" cy="80.0" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>
+<circle class="hit" cx="64.0" cy="219.4" r="8"><title>Phase 4C: 40% at 549 k</title></circle>
+<circle class="hit" cx="74.3" cy="212.0" r="8"><title>Phase 4C: 43% at 1 M</title></circle>
+<circle class="hit" cx="84.7" cy="220.2" r="8"><title>Phase 4C: 40% at 2 M</title></circle>
+<circle class="hit" cx="95.0" cy="228.3" r="8"><title>Phase 4C: 36% at 2 M</title></circle>
+<circle class="hit" cx="105.3" cy="241.9" r="8"><title>Phase 4C: 30% at 3 M</title></circle>
+<circle class="hit" cx="115.6" cy="245.3" r="8"><title>Phase 4C: 29% at 3 M</title></circle>
+<circle class="hit" cx="126.0" cy="259.4" r="8"><title>Phase 4C: 23% at 4 M</title></circle>
+<circle class="hit" cx="136.3" cy="259.2" r="8"><title>Phase 4C: 23% at 4 M</title></circle>
+<circle class="hit" cx="146.6" cy="237.0" r="8"><title>Phase 4C: 32% at 5 M</title></circle>
+<circle class="hit" cx="157.0" cy="253.1" r="8"><title>Phase 4C: 25% at 5 M</title></circle>
+<circle class="hit" cx="167.3" cy="233.2" r="8"><title>Phase 4C: 34% at 6 M</title></circle>
+<circle class="hit" cx="177.6" cy="241.3" r="8"><title>Phase 4C: 30% at 7 M</title></circle>
+<circle class="hit" cx="187.9" cy="228.0" r="8"><title>Phase 4C: 36% at 7 M</title></circle>
+<circle class="hit" cx="198.3" cy="220.6" r="8"><title>Phase 4C: 39% at 8 M</title></circle>
+<circle class="hit" cx="208.6" cy="198.6" r="8"><title>Phase 4C: 49% at 8 M</title></circle>
+<circle class="hit" cx="218.9" cy="176.1" r="8"><title>Phase 4C: 59% at 9 M</title></circle>
+<circle class="hit" cx="229.2" cy="149.0" r="8"><title>Phase 4C: 70% at 9 M</title></circle>
+<circle class="hit" cx="239.6" cy="132.8" r="8"><title>Phase 4C: 77% at 10 M</title></circle>
+<circle class="hit" cx="249.9" cy="114.5" r="8"><title>Phase 4C: 85% at 10 M</title></circle>
+<circle class="hit" cx="260.2" cy="101.6" r="8"><title>Phase 4C: 91% at 11 M</title></circle>
+<circle class="hit" cx="270.5" cy="91.3" r="8"><title>Phase 4C: 95% at 12 M</title></circle>
+<circle class="hit" cx="280.9" cy="86.0" r="8"><title>Phase 4C: 97% at 12 M</title></circle>
+<circle class="hit" cx="291.2" cy="82.6" r="8"><title>Phase 4C: 99% at 13 M</title></circle>
+<circle class="hit" cx="301.5" cy="80.0" r="8"><title>Phase 4C: 100% at 13 M</title></circle>
+<circle class="hit" cx="311.8" cy="80.0" r="8"><title>Phase 4C: 100% at 14 M</title></circle>
+<circle class="hit" cx="322.2" cy="80.0" r="8"><title>Phase 4C: 100% at 14 M</title></circle>
+<circle class="hit" cx="332.5" cy="80.0" r="8"><title>Phase 4C: 100% at 15 M</title></circle>
+<circle class="hit" cx="342.8" cy="80.0" r="8"><title>Phase 4C: 100% at 15 M</title></circle>
+<circle class="hit" cx="353.2" cy="80.0" r="8"><title>Phase 4C: 100% at 16 M</title></circle>
+<circle class="hit" cx="363.5" cy="80.0" r="8"><title>Phase 4C: 100% at 16 M</title></circle>
+<circle class="hit" cx="373.8" cy="80.0" r="8"><title>Phase 4C: 100% at 17 M</title></circle>
+<circle class="hit" cx="384.1" cy="80.0" r="8"><title>Phase 4C: 100% at 18 M</title></circle>
+<circle class="hit" cx="394.4" cy="80.0" r="8"><title>Phase 4C: 100% at 18 M</title></circle>
+<circle class="hit" cx="404.8" cy="80.0" r="8"><title>Phase 4C: 100% at 19 M</title></circle>
+<circle class="hit" cx="415.1" cy="80.0" r="8"><title>Phase 4C: 100% at 19 M</title></circle>
+<circle class="hit" cx="425.4" cy="80.0" r="8"><title>Phase 4C: 100% at 20 M</title></circle>
+<circle class="hit" cx="435.8" cy="80.0" r="8"><title>Phase 4C: 100% at 20 M</title></circle>
+<circle class="hit" cx="446.1" cy="80.0" r="8"><title>Phase 4C: 100% at 21 M</title></circle>
+<circle class="hit" cx="456.4" cy="80.0" r="8"><title>Phase 4C: 100% at 21 M</title></circle>
+<circle class="hit" cx="466.7" cy="80.0" r="8"><title>Phase 4C: 100% at 22 M</title></circle>
+<circle class="hit" cx="477.0" cy="80.0" r="8"><title>Phase 4C: 100% at 23 M</title></circle>
+<circle class="hit" cx="487.4" cy="80.0" r="8"><title>Phase 4C: 100% at 23 M</title></circle>
+<circle class="hit" cx="497.7" cy="80.0" r="8"><title>Phase 4C: 100% at 24 M</title></circle>
+<circle class="hit" cx="508.1" cy="80.0" r="8"><title>Phase 4C: 100% at 24 M</title></circle>
+<circle class="hit" cx="518.4" cy="80.0" r="8"><title>Phase 4C: 100% at 25 M</title></circle>
+<circle class="hit" cx="528.7" cy="80.0" r="8"><title>Phase 4C: 100% at 25 M</title></circle>
+<circle class="hit" cx="539.0" cy="80.0" r="8"><title>Phase 4C: 100% at 26 M</title></circle>
+<circle class="hit" cx="549.3" cy="80.0" r="8"><title>Phase 4C: 100% at 26 M</title></circle>
+<circle class="hit" cx="559.7" cy="80.0" r="8"><title>Phase 4C: 100% at 27 M</title></circle>
+<circle class="hit" cx="570.0" cy="80.0" r="8"><title>Phase 4C: 100% at 27 M</title></circle>
+<text class="end" x="580.0" y="84.0">4B</text>
+<text class="end" x="580.0" y="98.0">4C</text>
+</svg>

@@ -53,7 +53,7 @@ libraries. Tests enforce both rules.
 ## Development status
 
 **Active research and development.** The lists below were checked against the repository on
-21 December 2026, and their Phase 4A and 4B rows on 26 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
+21 December 2026, their Phase 4A and 4B rows on 26 December 2026, and their Phase 4C rows on 27 December 2026. A component counts as completed only when its code runs, has tests and has a recorded
 result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 
 ### Completed
@@ -76,12 +76,13 @@ result. Paths are relative to [`research/llm_lab/`](research/llm_lab/).
 | Data quality, instructions and rewards (Phase 3.7) | `data/audit.py`, `data/quality.py`, `data/leakage.py`: an inventory and a licence decision for every data item, the revenue rules tested against 194 income statements with a versioned corrections table, and a contamination audit; `data/instruct.py`: an instruction format with 13 tasks, a 100-record pilot and 27,372 converted records; `eval/grounding.py`, `eval/reward_v2.py`: a grounding check, and a reward that accepts 0.0346% to 0.0718% of held-out corrupted answers where the earlier reward accepts 88%; `briefing.py`, `eval/scenarios.py`, `training/pretrain.py` and its smoke test; [results](research/llm_lab/docs/evaluation/PHASE_3_7_RESULTS.md), [nine learning guides](research/llm_lab/docs/guides/) |
 | Training performance (Phase 4A) | `training/throughput.py`: the configured Phase 4 update timed on the real text, sustained for 15 minutes, against one change at a time, and bf16 against fp32, keeping no model; a healthcheck row for it; [results](research/llm_lab/docs/evaluation/PHASE_4A_RESULTS.md), [guide](research/llm_lab/docs/guides/training_performance.md) |
 | First pretraining run (Phase 4B) | `training/pretrain.py` run once, as approved: 3,355 updates, 27.5 M tokens of 10-K text, 12.8 minutes on the Apple GPU, with every checkpoint kept and checked; `training/coverage.py` (which text the run read), `eval/pretrain_eval.py` (the evaluation against an n-gram fitted to the same text), `demos/playground_bpe.py` (a local playground); [results](research/llm_lab/docs/evaluation/PHASE_4B_RESULTS.md), [guide](research/llm_lab/docs/guides/pretraining.md) |
+| Second pretraining run (Phase 4C) | The same model, initial weights and tokens in the same order, with one sequence per update instead of four: 13,420 updates, 15.8 minutes, every checkpoint kept, loaded safely and run, and a resume checked; `training/integrity.py` (the two runs start from the same place), `eval/gradient_probe.py` (the gradient noise scale), `eval/end_of_text.py` (why the benchmark answers are empty), `eval/phase_4c.py` (the comparison); [results](research/llm_lab/docs/evaluation/PHASE_4C_RESULTS.md), [guide](research/llm_lab/docs/guides/batch_size_and_optimization.md) |
 
 ### In progress
 
 | Work | State today |
 |---|---|
-| Extended financial GPT pretraining | The first run with a 2,048-token window is done (Phase 4B): 1.247 bits per byte on unseen companies, behind the n-gram fitted to the same 120 MB (0.940). It made 3,355 updates and was still improving. Next, once the owner approves it: the same tokens in four times as many updates. The target stays the n-gram fitted to the same text |
+| Extended financial GPT pretraining | Two runs with a 2,048-token window are done on the same 27.5 M tokens: Phase 4B (4 sequences per update) 1.247 and Phase 4C (1 per update) 1.169 bits per byte on unseen companies, both behind the n-gram fitted to the same 120 MB (0.940) and both still improving. Next, once the owner approves it: four runs of 13 to 16 minutes that separate the parts of Phase 4C's gain, one of them with another seed. The target stays the n-gram fitted to the same text |
 | Historical stock price ingestion | **Blocked on a licensed source.** Eight providers were reviewed. The table contracts and the label code exist and are tested on synthetic prices. No price data has been collected |
 | Point-in-time quantitative training datasets | The factor panel is built: 388,488 values over 131 month-end dates, from statement figures and macro series. Return labels and price-based factors wait for prices |
 
@@ -142,6 +143,10 @@ sets are training and development splits: the sealed test sets have not been ope
 | Phase 4B against the Phase 3 nano, at the same update counts | Dev 1.433, 1.320 and 1.265 after 1,000, 2,000 and 3,000 updates, against 1.441, 1.331 and 1.273, with four times the tokens per update (approximate: the dev measures differ) | **Finding.** Short of updates, not of tokens: the next run tests this |
 | Copying and context use (Phase 4B) | 0 of 12,090 50-byte windows of free samples occur in the training text (15.9% for real unseen filings). A 256-token window scores 0.005 better than the full 2,048 (paired) | **Finding.** No measurable memorisation, and the long window is unused |
 | QuantMind Bench with the Phase 4B model | 28 of 28 prompts given whole, none cut; 0 of 28 answered: end-of-text is the most probable first token after every prompt (p 0.45 to 0.62); multiple choice 11 of 28, chance 28% | **Negative, as expected.** A pretrained model with no instruction tuning does not follow the answer format |
+| One sequence per update instead of four (Phase 4C) | Same tokens, same initial weights, same order: val 1.169 against 1.247 bits per byte, a difference of −0.0785 (−0.0810 to −0.0765) paired by company; lower at every equal token count, higher at every equal update count | **Negative for the prediction.** The pre-registered hypothesis (the loss follows the tokens) failed. The registered rule reads the interval as support for its rival (it follows the updates), but the rival's own claim failed too. One seed, and the batch changed several things at once |
+| Clipping at one sequence per update (Phase 4C) | 77.7% of updates clipped, every one after 12.3 M tokens; largest norm 4.4 times the median after the warm-up; dev fell at all 54 evaluations; gradient noise scale 3.9 to 12.1 windows | **Finding.** Ordinary behaviour, as predicted: the noise grows as the mean gradient shrinks |
+| Phase 4B's two scores, 1.2550 and 1.2474 (Phase 4C) | The scoring accounts for −0.0065 and the text for −0.0011, exactly the difference; the in-training score's standard error is 0.029 | **Finding.** Two texts and two scorings, not a discrepancy |
+| Why the benchmark answers are empty (Phase 4C) | Both models end text after a blank line; Phase 4C also counts length (end-of-text probability against prompt length, Spearman +0.93) and stops at 64% of real chunk ends, Phase 4B at 22%. Phase 4C answers 0 of 28; multiple choice 13 of 28 | **Finding.** The empty answer is what pretraining on 10-K chunks teaches; the benchmark was not changed |
 
 Every row, with its configuration, command and caveats, is in
 [EXPERIMENTS.md](research/llm_lab/docs/research/EXPERIMENTS.md). What these results do not show is in
@@ -283,7 +288,7 @@ cd quantmind-lab
 uv venv .venv-research --python 3.14
 uv pip install --python .venv-research/bin/python -r requirements-research.txt
 
-.venv-research/bin/python -m pytest                                    # 932 tests, under a minute
+.venv-research/bin/python -m pytest                                    # 982 tests, under a minute
 .venv-research/bin/python -m research.llm_lab.training.train_char_lm   # Phase 1: bigram model, about 2 seconds
 .venv-research/bin/python -m research.llm_lab.demos.attention_demo     # self-attention, one matrix at a time
 .venv-research/bin/python -m research.llm_lab.training.train_gpt       # Phase 2: the GPT, about 40 seconds on an Apple GPU
@@ -347,12 +352,13 @@ secrets. To run the bot, use your own private copy as the guide describes.
 | [Guide 03: the financial data platform](research/llm_lab/docs/03_financial_data_platform.md) | Licence gate, point-in-time tables, BPE, the four datasets, the scaling study |
 | [Guide: the financial knowledge graph](research/llm_lab/docs/guides/financial_knowledge_graph.md) | Nodes, edges, evidence and time |
 | [Guide 3.5: evaluating financial answers](research/llm_lab/docs/evaluation/LEARNING_GUIDE.md) | Units and tolerance, evidence, point in time, refusals, key isolation, mutation testing, intervals, and the link to reinforcement learning |
-| [Evaluation documents](research/llm_lab/docs/evaluation/) | QF-Bench analysis, benchmark architecture, testing strategy, Phase 3.5 status and roadmap; Phase 3.6 root cause and repairs; reward engineering, the anti-hallucination layer and Phase 4 readiness (Phase 3.7); Phase 4A results |
+| [Evaluation documents](research/llm_lab/docs/evaluation/) | QF-Bench analysis, benchmark architecture, testing strategy, Phase 3.5 status and roadmap; Phase 3.6 root cause and repairs; reward engineering, the anti-hallucination layer and Phase 4 readiness (Phase 3.7); Phase 4A to 4C results |
 | [Phase 3.7 results](research/llm_lab/docs/evaluation/PHASE_3_7_RESULTS.md) | What Phase 3.7 measured, what is still defective or blocked, and what comes next |
 | [Phase 4A results](research/llm_lab/docs/evaluation/PHASE_4A_RESULTS.md) | The identical-output symptom traced to its source, and the training speed measured: sustained, one change at a time, bf16 |
 | [Phase 4B results](research/llm_lab/docs/evaluation/PHASE_4B_RESULTS.md) | The first pretraining run: pre-registration, the run, its checkpoints, the evaluation against the baselines, samples, the benchmark, the next experiment |
+| [Phase 4C results](research/llm_lab/docs/evaluation/PHASE_4C_RESULTS.md) | The second pretraining run: pre-registration, the run, both runs compared at equal tokens and at equal updates, clipping and the noise scale, Phase 4B's two scores reconciled, the empty benchmark answers explained, five experiments designed |
 | [Data documents](research/llm_lab/docs/data/) | Dataset inventory, licensing audit, contamination audit, instruction design, briefing schema |
-| [Learning guides](research/llm_lab/docs/guides/) | Dataset engineering, instruction tuning, data leakage, reward functions, grounded generation, financial hallucinations, context windows, supervised fine-tuning, RL prerequisites, training performance, pretraining (with the first run's charts); each with code a test runs |
+| [Learning guides](research/llm_lab/docs/guides/) | Dataset engineering, instruction tuning, data leakage, reward functions, grounded generation, financial hallucinations, context windows, supervised fine-tuning, RL prerequisites, training performance, pretraining (with the first run's charts), batch size and the optimizer (with both runs' charts); each with code a test runs |
 | [Paper analysis](research/llm_lab/docs/research/PAPER_ANALYSIS.md) | The two papers: what they report, our assessment, our proposals |
 | [References](research/llm_lab/docs/research/REFERENCES.md) | Papers, datasets, software and their licences |
 | [Experiments](research/llm_lab/docs/research/EXPERIMENTS.md) | The experiment register |

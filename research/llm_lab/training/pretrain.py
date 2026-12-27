@@ -89,6 +89,20 @@ step, each with the full state, so the final state and the trajectory stay on
 disk. A new run refuses a directory that already holds a run's best.pt or
 latest.pt: --resume continues that run, or choose another --checkpoint-dir.
 
+THE ORDER OF THE WINDOWS (Phase 4C). train.draw_size sets how many windows one
+call of the sampler draws. Unset (or equal to batch_size), one batch(B, T) call
+per update, exactly as in Phase 4B. Set to m x B, one batch(draw_size, T) call
+every m updates, its windows served B at a time in the order drawn
+(WindowSource). With B = 1 and draw_size = 4, update u reads window u mod 4 of
+the batch that Phase 4B drew at its update u // 4: the same windows, in the same
+order, one per update. A checkpoint taken between two draws keeps the
+generator's state from before the current draw ("batches_draw_start") and how
+many of its windows were used, so a resumed run draws that batch again and
+skips what was used. Every run also keeps a fingerprint of what it read: a
+chain of SHA-256 digests, one link per window, over the window's T + 1 tokens.
+Two runs read the same windows in the same order exactly when their chains end
+in the same digest; training/coverage.py computes the chain of a replay.
+
 THE SMOKE TEST (--smoke). At most SMOKE_MAX_STEPS = 50 optimizer steps, all
 legs together. A plan that needs more is refused before any file is read.
 
@@ -159,6 +173,7 @@ class PretrainConfig:
     data_seed: int = 1338
     batch_size: int = 4                                 # sequences per update: tokens per update = batch_size x block_size
     micro_batches: int = 2                              # forward/backward passes per update (gradient accumulation)
+    draw_size: int | None = None                        # windows per sampler draw (a multiple of batch_size); None: batch_size
     steps: int = 3355                                   # length of the learning-rate schedule
     learning_rate: float = 1e-3
     min_lr: float = 1e-4
@@ -195,7 +210,7 @@ class PretrainConfig:
 
 SECTIONS = {
     "data": ("dataset", "tokenizer", "train_bytes", "dev_bytes", "dev_exclude_ciks", "dev_exclusions_file"),
-    "train": ("seed", "data_seed", "batch_size", "micro_batches", "steps", "learning_rate", "min_lr", "warmup_steps",
+    "train": ("seed", "data_seed", "batch_size", "micro_batches", "draw_size", "steps", "learning_rate", "min_lr", "warmup_steps",
               "weight_decay", "grad_clip", "precision", "device", "fallback_device", "mps_memory_fraction", "save_interval",
               "log_interval"),
     "eval": ("eval_interval", "eval_batches", "eval_batch_size", "eval_seed"),
@@ -205,7 +220,7 @@ SECTIONS = {
 }
 # What must be equal for a checkpoint to continue this run (the device and the intervals may change).
 RESUME_KEYS = ("tokenizer", "train_bytes", "dev_bytes", "dev_exclude_ciks", "seed", "data_seed", "batch_size",
-               "micro_batches", "steps", "learning_rate", "min_lr", "warmup_steps", "weight_decay", "grad_clip",
+               "micro_batches", "draw_size", "steps", "learning_rate", "min_lr", "warmup_steps", "weight_decay", "grad_clip",
                "precision", "eval_batches", "eval_batch_size", "eval_seed")
 
 
@@ -243,6 +258,8 @@ def validate(model_cfg: GPTConfig, cfg: PretrainConfig) -> None:
                          "(PHASE_4_READINESS.md, section 3)")
     if cfg.micro_batches < 1 or cfg.batch_size % cfg.micro_batches:
         raise ValueError(f"batch_size {cfg.batch_size} cannot be split into {cfg.micro_batches} equal micro-batches")
+    if cfg.draw_size is not None and (cfg.draw_size < cfg.batch_size or cfg.draw_size % cfg.batch_size):
+        raise ValueError(f"draw_size {cfg.draw_size} must be a multiple of batch_size {cfg.batch_size} (or unset)")
     for name in ("steps", "eval_interval", "save_interval", "log_interval", "eval_batches", "eval_batch_size"):
         if getattr(cfg, name) < 1:
             raise ValueError(f"{name} must be at least 1")
@@ -399,6 +416,86 @@ def load_model(path: str | Path, device: str | torch.device = "cpu") -> QuantMin
     return model.to(device).eval()
 
 
+def chain(digest: str, x: torch.Tensor, y: torch.Tensor) -> str:
+    """
+    One link per window of x, y (b, T): h <- sha256(h || the window's T + 1 tokens as int64), in row order.
+    The window of row r is x[r] followed by y[r, -1]. The chain starts from the empty digest "".
+    """
+    import hashlib
+    for row in range(x.shape[0]):
+        tokens = torch.cat([x[row], y[row, -1:]]).to(torch.int64).cpu().numpy()      # (T + 1,)
+        digest = hashlib.sha256(bytes.fromhex(digest) + tokens.tobytes()).hexdigest()
+    return digest
+
+
+class WindowSource:
+    """
+    The training windows of each update, in a fixed order (see THE ORDER OF THE WINDOWS above).
+
+        next()        x, y: (B, T) int64, the windows of the next update
+        generators()  the random states a checkpoint must keep
+        state()       the data position and the fingerprint, for a checkpoint's metrics
+        restore(s)    after ck.restore has put the generators back: rebuild a draw that was partly used
+
+    With draw_size equal to batch_size it calls view.batch(B, T, generator) once per update and
+    nothing else, so a run without draw_size reads what it read before draw_size existed.
+    """
+
+    def __init__(self, view: TokenStream, batch_size: int, block_size: int, draw_size: int | None,
+                 generator: torch.Generator) -> None:
+        self.view, self.B, self.T = view, batch_size, block_size
+        self.draw = draw_size or batch_size
+        if self.draw % self.B:
+            raise ValueError(f"draw_size {self.draw} is not a multiple of batch_size {self.B}")
+        self.generator = generator                       # the "batches" stream of every checkpoint
+        self.draw_start = torch.Generator()              # its state before the current draw (grouped draws only)
+        self.draw_start.set_state(generator.get_state())
+        self.pending: tuple[torch.Tensor, torch.Tensor] | None = None   # the current draw: (draw, T) each
+        self.used = 0                                    # its windows already served
+        self.windows = 0                                 # windows served since step 0, every leg
+        self.fingerprint: str | None = ""                # None: a resumed run whose checkpoint kept no fingerprint
+
+    @property
+    def grouped(self) -> bool:
+        return self.draw != self.B
+
+    def next(self) -> tuple[torch.Tensor, torch.Tensor]:
+        if not self.grouped:
+            x, y = self.view.batch(self.B, self.T, self.generator)                   # (B, T) each
+        else:
+            if self.pending is None or self.used == self.draw:
+                self.draw_start.set_state(self.generator.get_state())
+                self.pending = self.view.batch(self.draw, self.T, self.generator)    # (draw, T) each
+                self.used = 0
+            x, y = (t[self.used:self.used + self.B] for t in self.pending)          # (B, T) each, rows in drawn order
+            self.used += self.B
+        self.windows += self.B
+        if self.fingerprint is not None:
+            self.fingerprint = chain(self.fingerprint, x, y)
+        return x, y
+
+    def generators(self) -> dict[str, torch.Generator]:
+        return {"batches": self.generator, "batches_draw_start": self.draw_start} if self.grouped else {"batches": self.generator}
+
+    def state(self) -> dict:
+        return {"draw_size": self.draw, "batch_size": self.B, "windows": self.windows,
+                "used_in_draw": self.used if self.pending is not None else 0, "fingerprint": self.fingerprint}
+
+    def restore(self, saved: dict | None, step: int) -> None:
+        """Continue after `step` updates. A checkpoint from before Phase 4C has no position: its draws were whole."""
+        saved = saved or {}
+        self.windows = int(saved.get("windows", step * self.B))
+        self.fingerprint = saved.get("fingerprint")                                  # None when it kept none
+        used = int(saved.get("used_in_draw", 0))
+        if self.grouped and 0 < used < self.draw:
+            after = self.generator.get_state()
+            self.generator.set_state(self.draw_start.get_state())
+            self.pending = self.view.batch(self.draw, self.T, self.generator)        # the same draw again
+            if not torch.equal(self.generator.get_state(), after):
+                raise ck.CheckpointError("the saved draw does not lead to the saved generator state: the data position is broken")
+            self.used = used
+
+
 # --------------------------------------------------------------------------- #
 #  One update, the guards, evaluation, memory
 # --------------------------------------------------------------------------- #
@@ -501,11 +598,15 @@ def selection(data: Data, cfg: PretrainConfig) -> dict:
             "windows": cfg.eval_batches * cfg.eval_batch_size, "eval_seed": cfg.eval_seed}
 
 
-def save_latest(path: Path, model, optimizer, batches: torch.Generator, step: int, state: dict, data: Data,
+def save_latest(path: Path, model, optimizer, source: WindowSource, step: int, state: dict, data: Data,
                 model_cfg: GPTConfig, cfg: PretrainConfig) -> Path:
-    """Everything needed to continue: weights, AdamW's moments, the step, every random state (the data generator included), history."""
+    """
+    Everything needed to continue: weights, AdamW's moments, the step, every random state (the data generator
+    included), the data position and the fingerprint of what was read (state["windows"]), history.
+    """
+    state["windows"] = source.state()
     return ck.save(path, model=model, model_config=asdict(model_cfg), step=step, optimizer=optimizer, schedule=schedule(cfg),
-                   rng=ck.capture_rng({"batches": batches}), metrics=state, extra={"run_config": asdict(cfg)},
+                   rng=ck.capture_rng(source.generators()), metrics=state, extra={"run_config": asdict(cfg)},
                    **identity(data, cfg))
 
 
@@ -516,9 +617,9 @@ def save_best(path: Path, model, row: dict, data: Data, model_cfg: GPTConfig, cf
                    **identity(data, cfg))
 
 
-def resume(path: Path, model, optimizer, batches: torch.Generator, data: Data, model_cfg: GPTConfig,
+def resume(path: Path, model, optimizer, source: WindowSource, data: Data, model_cfg: GPTConfig,
            cfg: PretrainConfig) -> tuple[int, dict]:
-    """Restore a checkpoint into a freshly built model, optimizer and data generator, after checking it belongs to this run."""
+    """Restore a checkpoint into a freshly built model, optimizer and window source, after checking it belongs to this run."""
     payload = ck.load(path)
     ck.check_tokenizer(payload, data.tokenizer_path)
     problems = []
@@ -536,7 +637,8 @@ def resume(path: Path, model, optimizer, batches: torch.Generator, data: Data, m
         problems.append("the dev exclusions differ (the companies, or the content of the exclusion file)")
     if problems:
         raise ck.CheckpointError(f"{path} belongs to another run: " + "; ".join(problems))
-    step = ck.restore(payload, model, optimizer, {"batches": batches})
+    step = ck.restore(payload, model, optimizer, source.generators())
+    source.restore(payload["metrics"].get("windows"), step)
     return step, payload["metrics"]
 
 
@@ -611,10 +713,11 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
     model = build_model(model_cfg, cfg.seed, device)
     optimizer = make_optimizer(model, tcfg)
     batches = torch.Generator().manual_seed(cfg.data_seed)        # training windows: a random stream of their own
+    source = WindowSource(data.train, cfg.batch_size, model_cfg.block_size, cfg.draw_size, batches)
     state: dict = {"history": [], "steps": [], "best": None, "train_seconds": 0.0}
     step = 0
     if resume_from is not None:
-        step, state = resume(Path(resume_from), model, optimizer, batches, data, model_cfg, cfg)
+        step, state = resume(Path(resume_from), model, optimizer, source, data, model_cfg, cfg)
         say(f"resumed at step {step} from {resume_from}")
         if step >= stop:
             raise ValueError(f"the checkpoint is already at step {step}; nothing to do up to step {stop}")
@@ -622,7 +725,8 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
     B, T, k, V = cfg.batch_size, model_cfg.block_size, cfg.micro_batches, model_cfg.vocab_size
     expected = math.log(V) + model_cfg.n_embd * 0.02 ** 2 / 2
     say(f"{model.num_parameters():,} parameters on {device}" + (f" ({device_note})" if device_note else "")
-        + f"; {B} x {T:,} = {B * T:,} tokens per update in {k} pass(es) of {B // k}; schedule {cfg.steps:,} steps, "
+        + f"; {B} x {T:,} = {B * T:,} tokens per update in {k} pass(es) of {B // k}"
+        + (f", windows drawn {source.draw} at a time" if source.grouped else "") + f"; schedule {cfg.steps:,} steps, "
         f"warm-up {cfg.warmup_steps}, lr {cfg.learning_rate:g} -> {cfg.min_lr:g}; this run: steps {start} to {stop}")
     removed = data.exclusions["removed"]
     say(f"train view {data.train.n_tokens:,} tokens in {data.train.n_chunks:,} chunks; dev selection view {data.dev.n_tokens:,} tokens "
@@ -656,13 +760,13 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
             if step > start and (step % cfg.save_interval == 0 or step == stop or step in keep):
                 state["wall_seconds"] = round(elapsed(), 3)
                 for name in ["latest.pt"] + ([f"step_{step:06d}.pt"] if step in keep else []):
-                    save_latest(ckpt_dir / name, model, optimizer, batches, step, state, data, model_cfg, cfg)
+                    save_latest(ckpt_dir / name, model, optimizer, source, step, state, data, model_cfg, cfg)
             if step == stop:
                 break
             sync()
             t0 = time.perf_counter()
             lr = lr_at(step, tcfg)
-            x, y = data.train.batch(B, T, batches)                # (B, T) each, int64
+            x, y = source.next()                                  # (B, T) each, int64
             loss, grad_norm = update(model, optimizer, x.to(device), y.to(device), lr, cfg)
             sync()
             seconds = time.perf_counter() - t0
@@ -681,6 +785,7 @@ def train(model_cfg: GPTConfig, cfg: PretrainConfig, *, device: torch.device, st
     finally:
         hook.remove()
     state["wall_seconds"] = round(elapsed(), 3)
+    state["windows"] = source.state()
     return {"model": model, "optimizer": optimizer, "data": data, "state": state, "start": start, "stop": stop,
             "rows_before": rows_before, "device": device, "device_note": device_note, "memory": monitor.report(),
             "checkpoint_dir": ckpt_dir}
@@ -758,7 +863,7 @@ def run_report(run: dict, model_cfg: GPTConfig, cfg: PretrainConfig) -> dict:
         "history": state["history"], "steps": state["steps"], "steps_run_here": here, "best": state["best"],
         "dev_without_exclusions_at_stop": {"step": run["stop"], **without},
         "timing": timing(here, cfg.batch_size * model_cfg.block_size), "wall_seconds": state.get("wall_seconds"),
-        "memory": run["memory"],
+        "windows": state.get("windows"), "memory": run["memory"],
         "checkpoints": sorted(str(p) for p in run["checkpoint_dir"].glob("*.pt")), "sample": sample,
     }
 

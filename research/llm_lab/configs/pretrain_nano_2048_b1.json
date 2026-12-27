@@ -1,0 +1,76 @@
+{
+  "name": "pretrain_nano_2048_b1",
+  "question": "Phase 4C, the second pretraining run: the nano GPT of Phase 4B, from the same initial weights, on the same 27,484,160 training tokens in the same order, with one 2,048-token sequence per update instead of four: 13,420 updates instead of 3,355. How does validation loss change, at equal tokens and at equal updates? Batch size, the number of updates, gradient noise, Adam's horizons in tokens and the total weight decay change together, so a difference is the effect of that bundle, not of the update count alone. Pre-registered in docs/evaluation/PHASE_4C_RESULTS.md, section 1.",
+  "model": {
+    "vocab_size": 4096,
+    "block_size": 2048,
+    "n_embd": 128,
+    "n_head": 4,
+    "n_layer": 4,
+    "ff_dim": 512,
+    "dropout": 0.0,
+    "attention": "sdpa",
+    "position": "learned",
+    "tie_weights": false,
+    "checkpoint": false
+  },
+  "data": {
+    "dataset": "artifacts/datasets/pretrain/v1",
+    "tokenizer": "bpe4096",
+    "train_bytes": null,
+    "dev_bytes": null,
+    "dev_exclude_ciks": [
+      851968,
+      849399
+    ],
+    "dev_exclusions_file": "artifacts/datasets/exclusions/v1/selection_exclusions.json",
+    "dev_exclusions_note": "Never choose a checkpoint on these dev chunks. The two companies have dev text that is also in QuantMind Bench prompts (QMB-002, QMB-028); the file (data/leakage.py) adds them again and lists the dev chunk ids with at least half of their 13-word runs in pretrain train. Both are removed from the selection view; reports also give dev without them."
+  },
+  "train": {
+    "seed": 1337,
+    "data_seed": 1338,
+    "batch_size": 1,
+    "micro_batches": 1,
+    "steps": 13420,
+    "learning_rate": 0.001,
+    "min_lr": 0.0001,
+    "warmup_steps": 400,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "precision": "fp32",
+    "device": "mps",
+    "fallback_device": "cpu",
+    "mps_memory_fraction": 0.5,
+    "save_interval": 250,
+    "log_interval": 100,
+    "batch_note": "1 sequence of 2,048 tokens per update, in one pass (no accumulation). Windows are drawn 4 at a time (draw_size), as Phase 4B drew them, and served one per update: the same windows in the same order (training/pretrain.py, THE ORDER OF THE WINDOWS).",
+    "steps_note": "13,420 updates x 2,048 tokens = 27,484,160 tokens, the Phase 4B budget. The schedule is set in tokens: warm-up 400 updates = 819,200 tokens (Phase 4B: 100 x 8,192), then cosine to min_lr at the last update, so the rate at any token count equals Phase 4B's after the warm-up. Peak and floor rates, weight decay, betas and the clipping threshold are Phase 4B's, unchanged.",
+    "draw_size": 4
+  },
+  "eval": {
+    "eval_interval": 250,
+    "eval_batches": 16,
+    "eval_batch_size": 2,
+    "eval_seed": 2026,
+    "eval_note": "Phase 4B's dev windows: 16 x 2 windows of 2,048 dev tokens from eval_seed 2026, every 250 updates, so the dev scores pair with Phase 4B's at equal updates (250 ... 3,250) and at equal tokens (every 1,000 updates = 2,048,000 tokens)."
+  },
+  "sample": {
+    "sample_prompt": "Net sales increased",
+    "sample_tokens": 32,
+    "sample_temperature": 0.8
+  },
+  "smoke": {
+    "smoke_steps": 20,
+    "smoke_eval_interval": 10,
+    "smoke_fixed_batch_steps": 10,
+    "smoke_cpu_steps": 3,
+    "answer_reserve": 128,
+    "smoke_note": "20 straight + 10 resumed (from step 10, in a new process) + 10 on one fixed batch + 3 on the CPU = 43 optimizer steps. The code refuses any smoke plan above 50."
+  },
+  "output": {
+    "checkpoint_dir": "artifacts/checkpoints/pretrain_nano_2048_b1",
+    "out_dir": "artifacts/eval/pretrain_nano_2048_b1",
+    "smoke_checkpoint_dir": "artifacts/checkpoints/phase_3_7_smoke",
+    "smoke_out_dir": "artifacts/eval/phase_3_7/smoke"
+  }
+}

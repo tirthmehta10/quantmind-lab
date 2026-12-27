@@ -101,6 +101,26 @@ def test_the_pretraining_row_reports_the_run_and_fails_only_on_broken_results(tm
     assert hc.pretraining_run()[0] == "FAIL"
 
 
+def test_the_second_run_must_have_read_the_first_runs_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(hc, "EVAL4C", tmp_path)
+    assert hc.second_pretraining_run()[0] == "NOT TESTED"
+    _pretraining_run(tmp_path)
+    report = json.loads((tmp_path / "run_report.json").read_text())
+    report["windows"] = {"windows": 10, "fingerprint": "ab" * 32}
+    (tmp_path / "run_report.json").write_text(json.dumps(report))
+    status, detail, _ = hc.second_pretraining_run()
+    assert status == "WARNING" and "could not be compared" in detail                      # no integrity record yet
+    same = {"training windows: fingerprint of their tokens, in order": {"a": "ab" * 32, "b": "ab" * 32, "same": True}}
+    (tmp_path / "integrity.json").write_text(json.dumps({"same": same}))
+    status, detail, _ = hc.second_pretraining_run()
+    assert status == "PASS" and "read Phase 4B's 10 windows in order" in detail
+    (tmp_path / "compare.json").write_text(json.dumps({"val_best_4c_minus_4b": {"difference": -0.01, "ci95": [-0.02, 0.0]}}))
+    assert "Phase 4C minus Phase 4B: -0.0100 [-0.0200, +0.0000]" in hc.second_pretraining_run()[1]
+    same["training windows: fingerprint of their tokens, in order"]["a"] = "cd" * 32
+    (tmp_path / "integrity.json").write_text(json.dumps({"same": same}))
+    assert hc.second_pretraining_run()[0] == "FAIL"
+
+
 def test_isolation_passes_here_and_fails_when_production_imports_the_lab(tmp_path, monkeypatch):
     assert hc.isolation()[0] == "PASS"
     (tmp_path / "bot.py").write_text("import os\nfrom research.llm_lab import hybrid\n")
@@ -259,3 +279,17 @@ def test_the_throughput_row_needs_a_measurement_awake_on_mains_power_that_holds_
     (tmp_path / "throughput.json").write_text(json.dumps(result))
     status, detail, data = hc.training_throughput()
     assert "11.9 min from a cool start, 12.5 min at the hot speed" in detail and data["full_run_minutes"] == 11.9
+
+
+def test_a_retrained_resume_counts_when_its_windows_match(tmp_path, monkeypatch):
+    monkeypatch.setattr(hc, "EVAL4C", tmp_path)
+    _pretraining_run(tmp_path)
+    files = {"best.pt": {"logits_finite": True}, "step_000250.pt": {"logits_finite": True}}
+    resume = {"fingerprint_matches": True, "largest_weight_difference": 1.5e-05, "weights_identical": False}
+    (tmp_path / "checkpoints.json").write_text(json.dumps({"files": files, "resume": resume}))
+    status, detail, _ = hc._pretraining(tmp_path, "Phase 4C")
+    assert "matches the replay: True" in detail and "within 1.5e-05" in detail and status != "FAIL"
+    resume["fingerprint_matches"] = False
+    (tmp_path / "checkpoints.json").write_text(json.dumps({"files": files, "resume": resume}))
+    status, detail, _ = hc._pretraining(tmp_path, "Phase 4C")
+    assert status == "FAIL" and "does not match the replay" in detail

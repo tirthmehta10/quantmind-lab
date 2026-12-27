@@ -19,14 +19,14 @@ from research.llm_lab.tokenizer.bpe import bytes_tokenizer
 from research.llm_lab.training import checkpointing as ck
 
 
-def save_run(root, block_size: int) -> None:
-    """<root>/checkpoints/pretrain_nano_2048/{best,step_000008}.pt and the dataset's tokenizer, as the driver leaves them."""
+def save_run(root, block_size: int, run: str = "pretrain_nano_2048") -> None:
+    """<root>/checkpoints/<run>/{best,step_000008}.pt and the dataset's tokenizer, as the driver leaves them."""
     tok_path = root / "datasets" / "pretrain" / "v1" / "tokenizers" / "bpe4096.json"
     bytes_tokenizer().save(tok_path)                                              # a byte-level BPE file with no merges
     cfg = GPTConfig(vocab_size=257, block_size=block_size, n_embd=16, n_head=2, n_layer=1, ff_dim=32)
     for name, step in (("best.pt", 4), ("step_000008.pt", 8)):
         torch.manual_seed(step)
-        ck.save(root / "checkpoints" / "pretrain_nano_2048" / name, model=QuantMindNanoGPT(cfg), model_config=asdict(cfg),
+        ck.save(root / "checkpoints" / run / name, model=QuantMindNanoGPT(cfg), model_config=asdict(cfg),
                 step=step, metrics={}, tokenizer=ck.tokenizer_identity(tok_path, 257), dataset={"path": "tiny"})
 
 
@@ -45,6 +45,15 @@ def test_a_pretraining_run_offers_best_and_final(tmp_path):
     found = solvers.checkpoint_paths(tmp_path)
     assert found["pretrain_nano_2048:final"][0] == run / "latest.pt"                      # the most recent state, when saved
     assert "pretrain_nano_2048:final@truncate" in solvers.available(tmp_path, historical=True)
+
+
+def test_both_pretraining_runs_are_offered_side_by_side(tmp_path):
+    save_run(tmp_path, 16)
+    save_run(tmp_path, 16, "pretrain_nano_2048_b1")                              # Phase 4C, its own folder
+    found = solvers.checkpoint_paths(tmp_path)
+    for run in ("pretrain_nano_2048", "pretrain_nano_2048_b1"):
+        assert found[f"{run}:best"][0] == tmp_path / "checkpoints" / run / "best.pt"
+        assert found[f"{run}:final"][0] == tmp_path / "checkpoints" / run / "step_000008.pt"
 
 
 def test_a_prompt_that_does_not_fit_is_blocked_before_generation(tmp_path, suite):

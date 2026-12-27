@@ -132,6 +132,86 @@ def test_resuming_halfway_gives_exactly_the_uninterrupted_run(tmp_path, dataset)
     assert dev(resumed) == dev(straight)
 
 
+# --------------------------------------------------------------------------- #
+#  Phase 4C: the order of the windows (train.draw_size) and their fingerprint
+# --------------------------------------------------------------------------- #
+def test_without_draw_size_the_source_reads_what_batch_reads(tmp_path, dataset):
+    """The Phase 4B path is unchanged: one batch(B, T) call per update and nothing else on the generator."""
+    data = pt.open_data(MODEL, config(tmp_path, dataset))
+    source = pt.WindowSource(data.train, 4, MODEL.block_size, None, torch.Generator().manual_seed(4))
+    g = torch.Generator().manual_seed(4)
+    for _ in range(5):
+        x, y = source.next()                                                       # (4, T) each
+        x0, y0 = data.train.batch(4, MODEL.block_size, g)
+        assert torch.equal(x, x0) and torch.equal(y, y0)
+    assert torch.equal(source.generator.get_state(), g.get_state()) and not source.grouped
+    assert set(source.generators()) == {"batches"} and source.windows == 20
+
+
+def test_one_window_per_update_from_draws_of_four_is_the_batch_runs_windows_in_order(tmp_path, dataset):
+    data = pt.open_data(MODEL, config(tmp_path, dataset))
+    four = pt.WindowSource(data.train, 4, MODEL.block_size, None, torch.Generator().manual_seed(4))
+    one = pt.WindowSource(data.train, 1, MODEL.block_size, 4, torch.Generator().manual_seed(4))
+    for _ in range(3):
+        x4, y4 = four.next()                                                      # (4, T)
+        for row in range(4):
+            x1, y1 = one.next()                                                   # (1, T)
+            assert torch.equal(x1[0], x4[row]) and torch.equal(y1[0], y4[row])
+    assert one.fingerprint == four.fingerprint and one.windows == four.windows == 12 and len(one.fingerprint) == 64
+    plain = pt.WindowSource(data.train, 1, MODEL.block_size, None, torch.Generator().manual_seed(4))
+    for _ in range(12):
+        plain.next()
+    assert plain.fingerprint != four.fingerprint          # negative control: drawing one at a time is another sequence
+
+
+def test_resuming_inside_a_draw_gives_exactly_the_uninterrupted_run(tmp_path, dataset):
+    cfg = config(tmp_path, dataset, batch_size=1, micro_batches=1, draw_size=4, save_interval=5, eval_interval=5)
+    straight = pt.train(MODEL, cfg, device=CPU, stop=12, checkpoint_dir=tmp_path / "a", say=quiet)
+    pt.train(MODEL, cfg, device=CPU, stop=5, checkpoint_dir=tmp_path / "b", say=quiet)    # one draw of 4, one window of the next
+    saved = ck.load(tmp_path / "b" / "latest.pt")
+    assert saved["metrics"]["windows"]["used_in_draw"] == 1 and saved["metrics"]["windows"]["windows"] == 5
+    assert set(saved["rng"]["generators"]) == {"batches", "batches_draw_start"}
+    torch.manual_seed(99), random.seed(99), np.random.seed(99)          # "another process": every generator moved elsewhere
+    resumed = pt.train(MODEL, cfg, device=CPU, stop=12, resume_from=tmp_path / "b" / "latest.pt",
+                       checkpoint_dir=tmp_path / "b", say=quiet)
+    assert rows(resumed) == rows(straight)                              # every loss, gradient norm and rate, bit for bit
+    assert resumed["state"]["windows"] == straight["state"]["windows"]  # position and fingerprint
+    a, b = straight["model"].state_dict(), resumed["model"].state_dict()
+    assert all(torch.equal(a[k], b[k]) for k in a)
+
+
+def test_the_run_reports_the_fingerprint_its_replay_computes(tmp_path, dataset):
+    from research.llm_lab.training import coverage as cv
+    cfg = config(tmp_path, dataset, batch_size=1, micro_batches=1, draw_size=4)
+    run = pt.train(MODEL, cfg, device=CPU, stop=8, say=quiet)
+    view, w = run["data"].train, run["state"]["windows"]
+    replayed = cv.run_windows(view, 1, MODEL.block_size, 8, cfg.data_seed, draw_size=4)
+    assert w["windows"] == 8 and w["fingerprint"] == cv.fingerprint(view, replayed, MODEL.block_size)
+    assert replayed == cv.run_windows(view, 4, MODEL.block_size, 2, cfg.data_seed)     # the B = 4 run's windows, in order
+    report = pt.run_report(run, MODEL, cfg)
+    assert report["windows"]["fingerprint"] == w["fingerprint"]
+
+
+def test_draw_size_must_be_a_multiple_of_the_batch_and_belongs_to_the_run(tmp_path, dataset):
+    with pytest.raises(ValueError, match="multiple of batch_size"):
+        pt.validate(MODEL, config(tmp_path, dataset, batch_size=2, micro_batches=1, draw_size=3))
+    assert "draw_size" in pt.RESUME_KEYS
+    cfg = config(tmp_path, dataset, batch_size=1, micro_batches=1, draw_size=4)
+    pt.train(MODEL, cfg, device=CPU, stop=4, say=quiet)
+    with pytest.raises(ck.CheckpointError, match="draw_size"):
+        pt.train(MODEL, replace(cfg, draw_size=None), device=CPU, stop=8, resume_from=tmp_path / "ckpt" / "latest.pt",
+                 say=quiet)
+
+
+def test_a_checkpoint_from_before_the_fingerprint_resumes_without_one(tmp_path, dataset):
+    data = pt.open_data(MODEL, config(tmp_path, dataset))
+    source = pt.WindowSource(data.train, 4, MODEL.block_size, None, torch.Generator().manual_seed(4))
+    source.restore(None, step=7)                                        # a Phase 4B checkpoint keeps no position
+    assert source.windows == 28 and source.fingerprint is None
+    source.next()
+    assert source.windows == 32 and source.fingerprint is None          # never a fingerprint that misses the first legs
+
+
 def test_negative_control_a_resume_with_another_data_stream_differs(tmp_path, dataset):
     """Weights and optimizer alone are not enough: the data generator's state must come back too."""
     cfg = config(tmp_path, dataset)
